@@ -66,7 +66,7 @@ try {
 }
 
 // the stylesheet's address changes whenever the file does, so browsers never show a new page with an old look
-$stamp  = (string)(@filemtime(__DIR__ . '/assets/sslplugin.css') ?: 0);
+$stamp  = (string)(@filemtime(__DIR__ . '/assets/sslplugin.css') ?: 0) . '.' . (string)(@filemtime(__DIR__ . '/assets/sslplugin.js') ?: 0);
 $accent = $config->accentColour();
 $brand  = $config->brandName();
 $logo   = $config->logo();
@@ -86,6 +86,7 @@ print $frame->header();
     <p class="sp-small sp-muted sp-foot">Need help? <a href="<?= View::e($help) ?>" target="_blank" rel="noopener noreferrer">Contact support</a></p>
 <?php endif; ?>
 </div>
+<script src="assets/sslplugin.js?v=<?= View::e(rawurlencode(Version::current() . '-' . $stamp)) ?>" defer></script>
 <?php
 print $frame->footer();
 $cpanel->end();

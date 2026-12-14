@@ -2,6 +2,11 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.31.0 – 2026-12-14
+- A certificate page that waits for something (validation, an install, an unconfirmed request) updates itself
+  about every minute instead of asking the customer to reload it. Plain script, no library; it pauses while the
+  tab is hidden or a form on the page is in use, and stops after about half an hour.
+
 ## 0.30.3 – 2026-12-14
 - When the background job asks again for a way that came with nothing to place, it reads the order again at once
   and places what came back in the same run, instead of one run (about 10 minutes) later.

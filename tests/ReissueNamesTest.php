@@ -144,6 +144,7 @@ return [
         check(str_contains($page, 'value="blog.example.tld">') && str_contains($page, 'value="other.tld">'), 'the account\'s other domains can be ticked');
         check(!str_contains($page, 'value="example.tld"'), 'the main name is not a choice');
         check(str_contains($page, 'for the names above'), 'the steps say so');
+        check(!str_contains($page, 'data-sp-live'), 'a form page does not update itself');
 
         $dir2    = $home();
         $unknown = $app($dir2, new FakeTransport([]))->handle('GET', ['page' => 'reissue', 'id' => $add($dir2, null)], []);
@@ -166,6 +167,7 @@ return [
         $html = $app($dir, $t)->handle('POST', ['page' => 'reissue', 'id' => $id], $form($id, ['shop.example.tld', 'other.tld']));
         check(str_contains($html, 'A new certificate was requested'), 'started');
         same(['shop.example.tld', 'other.tld'], array_column($sent($t)['submitted_alternative_names'], 'name'));
+        check(str_contains($html, 'data-sp-live="60"') && str_contains($html, 'data-sp-url="' . CpanelApp::SELF . '?page=view&amp;id=' . $id . '"'), 'the waiting page updates itself from its own address');
     },
     'reissue names: a new name that cannot be proven stops the page; "anyway" sends it' => static function () use ($home, $add, $app, $form, $flow, $sent): void {
         $dir    = $home();

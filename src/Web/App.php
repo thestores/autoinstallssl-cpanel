@@ -872,7 +872,7 @@ final class App
         }
         if ($ask && $flash === null && $snapshot?->stage === Snapshot::STAGE_PENDING) {
             $flash = $proving['asked']
-                ? ['title' => 'We asked the certificate authority to check again', 'text' => 'This usually takes a few minutes. Reload this page to see the result.', 'tone' => 'success']
+                ? ['title' => 'We asked the certificate authority to check again', 'text' => 'This usually takes a few minutes. This page updates by itself.', 'tone' => 'success']
                 : ['title' => 'Nothing new to check yet', 'text' => $proving['note'] !== '' ? $proving['note'] : 'There is no proof waiting for a check.', 'tone' => 'info'];
         }
 

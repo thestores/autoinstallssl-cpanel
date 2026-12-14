@@ -37,7 +37,12 @@
 use SslPlugin\View\View;
 
 $tones = ['success' => 'success', 'warning' => 'warning', 'danger' => 'danger', 'info' => 'info'];
+// while something is under way the page reads itself again now and then (assets/sslplugin.js)
+$live  = ($busy ?? false) !== false || ($installing ?? false) || $stage === 'pending';
 ?>
+<?php if ($live): ?>
+<div data-sp-live="60" data-sp-url="<?= $e($self . '?page=view&id=' . rawurlencode($id)) ?>" hidden></div>
+<?php endif; ?>
 <a class="sp-back" href="<?= $e($self) ?>">&larr; Certificates</a>
 <div class="sp-head">
     <div>
@@ -92,9 +97,9 @@ $renewBtns  = ($renewal['url'] !== '' ? '<a class="sp-btn sp-btn--primary" href=
 <?php endif; ?>
 
 <?php if (($busy ?? false) === 'reissue'): ?>
-<?= $this->part('notice', ['tone' => 'info', 'title' => 'The replacement is still being confirmed', 'text' => 'We are waiting to hear whether the request for a new certificate arrived. Your website keeps using the current certificate. Reload this page in a few minutes; please do not request another one meanwhile.']) ?>
+<?= $this->part('notice', ['tone' => 'info', 'title' => 'The replacement is still being confirmed', 'text' => 'We are waiting to hear whether the request for a new certificate arrived. Your website keeps using the current certificate. This page updates by itself; please do not request another one meanwhile.']) ?>
 <?php elseif ($busy ?? false): ?>
-<?= $this->part('notice', ['tone' => 'info', 'title' => 'Set-up is still being confirmed', 'text' => 'We are waiting to hear whether the order was placed. Reload this page in a few minutes; please do not start again meanwhile.']) ?>
+<?= $this->part('notice', ['tone' => 'info', 'title' => 'Set-up is still being confirmed', 'text' => 'We are waiting to hear whether the order was placed. This page updates by itself; please do not start again meanwhile.']) ?>
 <?php elseif ($stage === 'new'): ?>
 <div class="sp-card">
     <div class="sp-card__body sp-row sp-row--between">
@@ -106,7 +111,7 @@ $renewBtns  = ($renewal['url'] !== '' ? '<a class="sp-btn sp-btn--primary" href=
     </div>
 </div>
 <?php elseif ($installing ?? false): ?>
-<?= $this->part('notice', ['tone' => 'info', 'title' => 'The certificate is being installed', 'text' => 'Reload this page in a minute.']) ?>
+<?= $this->part('notice', ['tone' => 'info', 'title' => 'The certificate is being installed', 'text' => 'This page updates by itself in a minute or two.']) ?>
 <?php elseif ($installable ?? false): ?>
 <div class="sp-card">
     <div class="sp-card__body sp-row sp-row--between">
