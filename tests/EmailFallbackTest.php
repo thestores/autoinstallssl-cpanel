@@ -152,6 +152,23 @@ return [
         same(1, count($changes($transport)), 'only once');
         check(isset($store->read()->get($id)->waits['example.tld']['asked']), 'remembered');
     },
+    'fallback: what the ask brings is placed in the same run' => static function () use ($home, $uapi, $make, $order, $changes): void {
+        $dir   = $home();
+        $bare  = ['name' => 'example.tld', 'method' => 'http', 'approved' => false, 'validation' => ['file_name' => null, 'value' => null]];
+        $after = new HttpResponse(200, (string)json_encode(['order' => ['id' => 7, 'status' => 'pending'], 'items' => [['type' => 'certificate', 'vendor' => ['status' => 'awaiting validation'],
+            'domains' => [['name' => 'example.tld', 'method' => 'http', 'approved' => false, 'validation' => ['file_name' => 'ABC.txt', 'value' => 'proof']]]]]]));
+        $transport = new FakeTransport([new HttpResponse(200, '{}'), $after, new HttpResponse(204, '')]);
+        [$prover, $store, $id] = $make($dir, $uapi($dir), $transport, static function (Record $r): void {
+            $r->waits = ['example.tld' => ['method' => 'http', 'since' => time() - Prover::DETAILS_AFTER - 5]];
+        });
+        $result = $prover->prove($id, $order([$bare]), false, true);
+        same('placed', $result['names'][0]['state'], 'placed without waiting for the next run');
+        check($result['asked'], 'and the authority asked to look');
+        same(1, count($changes($transport)));
+        same(3, count($transport->sent), 'the ask, one read, the recheck');
+        check(is_file($dir . '/public_html/.well-known/pki-validation/ABC.txt'), 'the file is there');
+        check(isset($store->read()->get($id)->waits['example.tld']['asked']), 'the ask is remembered');
+    },
     'fallback: a DNS way without a value is asked for again once too' => static function () use ($home, $uapi, $make, $order, $changes): void {
         $dir       = $home();
         $transport = new FakeTransport(new HttpResponse(422, '{"message":"no"}'));

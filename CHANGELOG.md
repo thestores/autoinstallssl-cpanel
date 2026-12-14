@@ -2,6 +2,10 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.30.3 – 2026-12-14
+- When the background job asks again for a way that came with nothing to place, it reads the order again at once
+  and places what came back in the same run, instead of one run (about 10 minutes) later.
+
 ## 0.30.2 – 2026-12-14
 - "Replace now" on an order with extra names keeps a "www." name that was chosen as one of them: it was taken for
   the free "www." twin of a single-name certificate, shown unticked and left off the new certificate.

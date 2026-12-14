@@ -41,6 +41,9 @@ final class Prover
      * name added by a replacement) is asked for the same way once more by the background job, which brings it.
      */
     public const DETAILS_AFTER = 600;
+
+    /** true while the order is read again after such an ask, so it happens once per run */
+    private bool $rereading = false;
     /** the mailbox the approval e-mail goes to when the plugin changes the way by itself */
     public const FALLBACK_BOX = 'admin';
     private const CHANGED_NOTE = 'The DNS record was not confirmed in time, so we changed the way to an approval e-mail.';
@@ -86,6 +89,7 @@ final class Prover
         $rows    = [];
         $fresh   = false;
         $open    = [];
+        $reread  = false;
 
         foreach ($snapshot->domains as $domain) {
             $row = ['name' => $domain->name, 'method' => $domain->method, 'state' => self::STATE_WAITING, 'note' => ''];
@@ -130,6 +134,7 @@ final class Prover
                 $waits[$domain->name]['asked'] = $now; // once per name and way, refused or not
                 try {
                     $this->client->changeValidation(Token::parse($record->token), $domain->name, $domain->method);
+                    $reread = true;
                 } catch (GatewayException $e) {
                     // the customer can still choose another way on the page
                 }
@@ -167,6 +172,18 @@ final class Prover
                     $data->put($current);
                 }
             });
+        }
+
+        // what was asked for usually comes at once: read the order again and place it in this same run
+        if ($reread && !$this->rereading) {
+            $this->rereading = true;
+            try {
+                return $this->prove($recordId, Snapshot::fromGateway($this->client->details(Token::parse($record->token))), $ask, $fallback);
+            } catch (GatewayException | \UnexpectedValueException $e) {
+                // the next run reads it
+            } finally {
+                $this->rereading = false;
+            }
         }
 
         return ['names' => $rows, 'asked' => $asked, 'note' => $note];
