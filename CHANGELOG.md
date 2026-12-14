@@ -2,6 +2,10 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.30.0 – 2026-12-14
+- "Replace now" offers no change of names for orders whose names cannot change: the page says the new certificate
+  covers the same names, and such a request is never sent with other names.
+
 ## 0.29.1 – 2026-12-12
 - A name that was given a way to be proven but nothing to place (no file, no DNS value) for ten minutes is asked
   for the same way once more by the background job. Seen on names added by "Replace now": the certificate no

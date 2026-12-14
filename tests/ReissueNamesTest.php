@@ -19,8 +19,9 @@ use SslPlugin\View\View;
 use SslPlugin\Web\CpanelApp;
 use SslPlugin\Web\FormGuard;
 
-// changing the extra names when a certificate is replaced (CP-13)
-$token = rtrim(base64_encode(str_repeat('Nm4#', 10)), '=');
+// changing the extra names when a certificate is replaced (CP-13); only orders whose names may change (the 64-character tokens)
+$token = str_repeat('5e', 32);
+$fixed = rtrim(base64_encode(str_repeat('Nm4#', 10)), '='); // an order that keeps its names
 $home  = static function (): string {
     $dir = sys_get_temp_dir() . '/sslplugin-rnames-' . bin2hex(random_bytes(5));
     foreach (['public_html/shop', 'public_html/blog', 'other'] as $sub) {
@@ -64,9 +65,9 @@ $answer = static function (string $status, string $vendor, array $names): HttpRe
         'items' => [['type' => 'certificate', 'product_id' => 77, 'san' => ['single' => 2, 'wildcard' => 0], 'vendor' => ['status' => $vendor], 'domains' => $domains]]]));
 };
 $issued = $answer('active', 'valid', ['example.tld', 'shop.example.tld']);
-$add    = static function (string $dir, ?array $san = ['single' => 2, 'wildcard' => 0]) use ($token, $old): string {
+$add    = static function (string $dir, ?array $san = ['single' => 2, 'wildcard' => 0], ?string $with = null) use ($token, $old): string {
     $r            = Record::create();
-    $r->token     = $token;
+    $r->token     = $with ?? $token;
     $r->stage     = Snapshot::STAGE_ISSUED;
     $r->names     = ['example.tld', 'shop.example.tld'];
     $r->keyId     = 'key-old';
@@ -195,5 +196,27 @@ return [
         $t  = new FakeTransport($flow(['example.tld', 'shop.example.tld', 'www.example.tld']));
         $app($dir, $t)->handle('POST', ['page' => 'reissue', 'id' => $id], $form($id, ['shop.example.tld', 'www.example.tld']));
         same(['shop.example.tld', 'www.example.tld'], array_column((array)($sent($t)['submitted_alternative_names'] ?? []), 'name'), 'sent as an extra name');
+    },
+    'reissue names: an order that keeps its names offers no choice; the page replaces for the same names' => static function () use ($home, $add, $app, $form, $flow, $sent, $fixed): void {
+        $dir  = $home();
+        $id   = $add($dir, ['single' => 2, 'wildcard' => 0], $fixed);
+        $page = $app($dir, new FakeTransport([]))->handle('GET', ['page' => 'reissue', 'id' => $id], []);
+        check(!str_contains($page, 'Names on the new certificate') && !str_contains($page, 'name="more[]"'), 'no choice of names');
+        check(str_contains($page, 'cannot be changed') && str_contains($page, 'for the same names'), 'the page says so');
+
+        $t    = new FakeTransport($flow(['example.tld', 'shop.example.tld']));
+        $html = $app($dir, $t)->handle('POST', ['page' => 'reissue', 'id' => $id], $form($id, ['blog.example.tld']));
+        check(str_contains($html, 'A new certificate was requested'), 'started');
+        $body = $sent($t);
+        same($body['existing_alternative_names'], $body['submitted_alternative_names'], 'a posted list changes nothing');
+    },
+    'reissue names: an order that keeps its names is never sent other names' => static function () use ($home, $add, $reissuer, $issued, $fixed): void {
+        $dir = $home();
+        $id  = $add($dir, ['single' => 2, 'wildcard' => 0], $fixed);
+        $t   = new FakeTransport([$issued]);
+        $e   = throws(\SslPlugin\Order\ReissueException::class, static fn () => $reissuer($dir, $t)->reissue($id, ['blog.example.tld']));
+        same(Reissuer::NAMES_FIXED, $e->getMessage());
+        same(1, count($t->sent), 'only the order was read');
+        same([], (new AccountStore($dir, 's'))->read()->get($id)->ownKeyIds === ['key-old'] ? [] : ['a key was made'], 'no new key');
     },
 ];

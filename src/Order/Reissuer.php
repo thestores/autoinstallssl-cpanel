@@ -106,6 +106,18 @@ final class Reissuer
         return $record->reissueTriedAt + self::BACKOFF[min($record->reissueFailures, count(self::BACKOFF)) - 1];
     }
 
+    public const NAMES_FIXED = 'The names of this certificate cannot be changed when it is replaced. It can be replaced for the same names.';
+
+    /** Orders of one of the two sources keep their names for the whole order: a replacement is for the same names */
+    public static function namesFixed(Record $record): bool
+    {
+        try {
+            return Token::parse($record->token)->vendor() === Token::VENDOR_TSS;
+        } catch (\Throwable $e) {
+            return true; // not readable: nothing is changed
+        }
+    }
+
     /**
      * Starts a replacement. Returns the record once the request is with the certificate authority.
      *
@@ -156,6 +168,9 @@ final class Reissuer
         $current = array_slice($names, 1);
         $wanted  = $extra === null ? $current : array_values(array_diff(array_unique(array_map('strtolower', $extra)), [$names[0]]));
         $changed = $extra !== null && (array_diff($wanted, $current) !== [] || array_diff($current, $wanted) !== []);
+        if ($changed && self::namesFixed($record)) {
+            throw new ReissueException(self::NAMES_FIXED);
+        }
         $after   = array_merge([$names[0]], $wanted);
 
         $this->change($recordId, static function (Record $r) use ($trace, $after, $keyType): void {

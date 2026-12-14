@@ -502,7 +502,8 @@ final class App
         $current  = array_slice(Reissuer::ordered($names, strtolower((string)($record->installed['names'][0] ?? $main))), 1);
         $san      = $record->san;
         // names can change only within what the order includes, so only when that is known
-        $offer    = !$takeover && $main !== '' && $san !== null && ((int)($san['single'] ?? 0) > 0 || (int)($san['wildcard'] ?? 0) > 0 || $current !== []);
+        $fixed    = Reissuer::namesFixed($record);
+        $offer    = !$takeover && !$fixed && $main !== '' && $san !== null && ((int)($san['single'] ?? 0) > 0 || (int)($san['wildcard'] ?? 0) > 0 || $current !== []);
         $domains  = $offer ? $this->panel->domains() : null;
         $state    = [
             'id'         => $id,
@@ -513,6 +514,7 @@ final class App
             'takeover'   => $takeover,
             'error'      => null,
             'offerNames' => $offer,
+            'namesFixed' => $fixed && !$takeover,
             'main'       => $main,
             'san'        => $san,
             'current'    => $current,

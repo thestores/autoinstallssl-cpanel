@@ -91,6 +91,9 @@ $single     = (int)(($san ?? [])['single'] ?? 0);
     </div>
 <?php endif; ?>
 
+<?php if (!empty($namesFixed)): ?>
+    <p class="sp-help">The new certificate covers the same names as now: the names of this certificate cannot be changed.</p>
+<?php endif; ?>
 <?php if ($offerNames): ?>
     <div class="sp-card">
         <div class="sp-card__head"><h2 class="sp-subtitle">Names on the new certificate</h2></div>

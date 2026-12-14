@@ -65,7 +65,7 @@ At the top of the list, **Needs your attention** gathers what is waiting for you
 - **Download** the certificate and its intermediates, also together in one file, the private key, or all of
   it as a PFX file protected by a password you choose. This works as soon as the certificate is issued, also when it
   is not installed here (yet), and the private key as long as it is in your cPanel account.
-- **Replace now** (a reissue), for example to add or remove a name, or when the private key may have been seen
+- **Replace now** (a reissue), for example to add or remove a name (on orders that allow it; some orders keep their names for the whole order), or when the private key may have been seen
   by someone else. The website keeps the current certificate until the new one is installed.
 - The certificate page shows the order period (for example 1 year) and the day the order ends.
 - **Renew** with a new token before the order ends. The form is filled from the old certificate.
