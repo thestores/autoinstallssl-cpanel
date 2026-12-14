@@ -158,10 +158,14 @@ final class PreFlight
      */
     private function caa(string $host, bool $wildcard): array
     {
+        if (!\defined('DNS_CAA')) {
+            // PHP on Windows cannot ask for CAA records: the check is left to the certificate authority
+            return ['', null];
+        }
         $labels = explode('.', $host);
         while (count($labels) >= 2) {
             $at   = implode('.', $labels);
-            $rows = array_values(array_filter(($this->lookup)($at, DNS_CAA), static fn (array $r): bool => in_array(strtolower((string)($r['tag'] ?? '')), ['issue', 'issuewild'], true)));
+            $rows = array_values(array_filter(($this->lookup)($at, \DNS_CAA), static fn (array $r): bool => in_array(strtolower((string)($r['tag'] ?? '')), ['issue', 'issuewild'], true)));
             if ($rows !== []) {
                 $tags = array_map(static fn (array $r): string => strtolower((string)$r['tag']), $rows);
                 // a wildcard is governed by issuewild when there is one, else by issue
