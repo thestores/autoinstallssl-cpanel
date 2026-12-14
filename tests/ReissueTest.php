@@ -176,6 +176,8 @@ return [
         same(['example.tld'], Reissuer::ordered(['www.example.tld', 'example.tld'], ''), 'unknown main name: the bare domain');
         same(['example.tld', 'shop.example.tld'], Reissuer::ordered(['shop.example.tld', 'Example.tld'], 'example.tld'));
         same(['example.tld', 'www.example.tld', 'shop.example.tld'], Reissuer::ordered(['www.example.tld', 'example.tld', 'shop.example.tld'], 'example.tld'), 'a multi-name order keeps every name');
+        same(['example.tld', 'www.example.tld'], Reissuer::ordered(['www.example.tld', 'example.tld'], 'example.tld', ['single' => 3, 'wildcard' => 0]), 'www. bought as an extra name stays one');
+        same(['example.tld'], Reissuer::ordered(['www.example.tld', 'example.tld'], 'example.tld', ['single' => 0, 'wildcard' => 0]), 'single-name product: the twin is free');
     },
     'reissue: a refusal is counted, the new key is given up, nothing changes for the website' => static function () use ($home, $add, $read, $cpanel, $reissuer, $issued): void {
         $dir       = $home();

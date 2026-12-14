@@ -499,7 +499,7 @@ final class App
         $takeover = $record->foreign !== null || $record->manage === 'elsewhere';
         $names    = array_values(array_map('strval', $record->names));
         $main     = (string)($names[0] ?? '');
-        $current  = array_slice(Reissuer::ordered($names, strtolower((string)($record->installed['names'][0] ?? $main))), 1);
+        $current  = array_slice(Reissuer::ordered($names, strtolower((string)($record->installed['names'][0] ?? $main)), $record->san), 1);
         $san      = $record->san;
         // names can change only within what the order includes, so only when that is known
         $kept     = Reissuer::namesKept($record);

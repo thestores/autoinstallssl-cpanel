@@ -165,7 +165,7 @@ final class Reissuer
         if ($names === []) {
             throw new ReissueException('The names of this certificate are not known, so it cannot be replaced from here.');
         }
-        $names = self::ordered($names, strtolower((string)($record->installed['names'][0] ?? '')));
+        $names = self::ordered($names, strtolower((string)($record->installed['names'][0] ?? '')), $before->san ?? $record->san);
         $keyType = in_array($record->keyType, KeyTypes::ALL, true) ? $record->keyType : KeyTypes::DEFAULT;
         // the names afterwards: the main name never changes, the extra names are the customer's new choice
         $current = array_slice($names, 1);
@@ -314,18 +314,20 @@ final class Reissuer
     /**
      * The names as the request needs them: the certificate's main name first (the Gateway may list them in another
      * order), and without the "www." twin a single-name product adds on its own. That twin is not an extra name of
-     * the order, and sending it as one makes the request fail ("count of names exceeded").
+     * the order, and sending it as one makes the request fail ("count of names exceeded"). On an order with extra
+     * names the "www." name was chosen as one of them and stays one.
      *
      * @param string[] $names
+     * @param array{single?:int,wildcard?:int}|null $san the extra names of the order; null = not known (a single-name product is assumed)
      * @return string[]
      */
-    public static function ordered(array $names, string $main): array
+    public static function ordered(array $names, string $main, ?array $san = null): array
     {
         $names = array_values(array_unique(array_map('strtolower', $names)));
         if ($main !== '' && in_array($main, $names, true)) {
             $names = array_merge([$main], array_values(array_diff($names, [$main])));
         }
-        if (count($names) === 2) {
+        if (count($names) === 2 && (int)($san['single'] ?? 0) + (int)($san['wildcard'] ?? 0) === 0) {
             $twin = str_starts_with($names[0], 'www.') ? substr($names[0], 4) : 'www.' . $names[0];
             if ($names[1] === $twin) {
                 // the shorter one is what was ordered unless the certificate itself says otherwise
