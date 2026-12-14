@@ -26,8 +26,11 @@ use SslPlugin\Store\StoreData;
  */
 final class Prover
 {
-    /** the authority is not asked more often than this (seconds) */
-    public const RECHECK_EVERY = 120;
+    /**
+     * The authority is not asked more often than this (seconds). A check asked for through the API makes it look
+     * once and then not again for an hour, so asking sooner brings nothing.
+     */
+    public const RECHECK_EVERY = 3600;
     /** the background job does not ask the authority to look before a new proof has been in place this long (seconds) */
     public const FIRST_RECHECK_AFTER = 300;
     /** the customer's button does not ask before a new proof has been in place this long (seconds) */
@@ -164,7 +167,7 @@ final class Prover
             } elseif (!$fallback && $now - $since < self::BUTTON_AFTER) {
                 $note = 'The proof was put in place a moment ago. Please wait a minute before you ask for a check.';
             } elseif ($now - $last < self::RECHECK_EVERY) {
-                $note = 'The certificate authority was asked a moment ago. Please give it a few minutes.';
+                $note = 'The certificate authority was asked to check ' . self::ago($now - $last) . '. After a check it does not look again for about an hour, so please try again later.';
             } else {
                 try {
                     $this->client->recheckValidation(Token::parse($record->token), $open);
@@ -203,6 +206,13 @@ final class Prover
         }
 
         return ['names' => $rows, 'asked' => $asked, 'note' => $note];
+    }
+
+    private static function ago(int $seconds): string
+    {
+        $minutes = intdiv(max(0, $seconds), 60);
+
+        return $minutes < 1 ? 'a moment ago' : ($minutes === 1 ? 'a minute ago' : $minutes . ' minutes ago');
     }
 
     /** Takes away every proof the plugin placed for this certificate. Called once it is issued or the order has ended. */

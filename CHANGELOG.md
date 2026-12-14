@@ -7,6 +7,8 @@ Short public list. All versions so far are development versions; there is no rel
   when the order is placed; after that the background job asks once the proof has been there for five minutes,
   and the customer's button asks from one minute on. A check asked for too early finds nothing, and Sectigo then
   does not look again for about an hour: a DNS-validated order on Plesk for Windows waited that hour.
+- After a check was asked for, the next one is asked no sooner than an hour later (before: the job every
+  15 minutes, the button every 2). The note under the button says when the last check was asked.
 
 ## 0.31.0 – 2026-12-14
 - A certificate page that waits for something (validation, an install, an unconfirmed request) updates itself

@@ -150,7 +150,14 @@ return [
             $r->recheckedAt = time() - 600;
             $d->put($r);
         });
-        check($prover->prove($id, $order([$file]), true)['asked'], 'later the button asks again');
+        $soon = $prover->prove($id, $order([$file]), true);
+        check(!$soon['asked'] && str_contains($soon['note'], '10 minutes ago'), 'ten minutes later is still too soon, and the note says when it was asked');
+        $store->update(static function (StoreData $d) use ($id): void {
+            $r = $d->get($id);
+            $r->recheckedAt = time() - Prover::RECHECK_EVERY - 1;
+            $d->put($r);
+        });
+        check($prover->prove($id, $order([$file]), true)['asked'], 'an hour later the button asks again');
     },
     'prover: the background job asks only once the proof has been in place for a while' => static function () use ($home, $uapi, $make, $order, $file): void {
         $dir       = $home();
