@@ -91,15 +91,20 @@ $single     = (int)(($san ?? [])['single'] ?? 0);
     </div>
 <?php endif; ?>
 
-<?php if (!empty($namesFixed)): ?>
-    <p class="sp-help">The new certificate covers the same names as now: the names of this certificate cannot be changed.</p>
+<?php $kept = !empty($namesKept); ?>
+<?php if ($kept && !$offerNames): ?>
+    <p class="sp-help">The new certificate covers the same names as now. Names on this certificate cannot be removed or swapped; to add a name, add more names to the order first.</p>
 <?php endif; ?>
 <?php if ($offerNames): ?>
     <div class="sp-card">
         <div class="sp-card__head"><h2 class="sp-subtitle">Names on the new certificate</h2></div>
         <div class="sp-card__body sp-stack">
             <input type="hidden" name="names_shown" value="1">
+<?php if ($kept): ?>
+            <p><strong><?= $e($main) ?></strong> stays the main name, and the names on the certificate now stay on it. Your order includes <?= $e((string)$single) ?> extra name<?= $single === 1 ? '' : 's' ?>: you can add names up to that number.</p>
+<?php else: ?>
             <p><strong><?= $e($main) ?></strong> stays the main name. <?= $single > 0 ? 'Your order includes ' . $single . ' extra name' . ($single === 1 ? '' : 's') . ': add or remove them here.' : 'Your order includes no extra names: untick the ones you no longer need.' ?></p>
+<?php endif; ?>
 <?php if (isset($errors['more'])): ?>
             <p class="sp-error" role="alert"><?= $e($errors['more']) ?></p>
 <?php endif; ?>
@@ -110,7 +115,12 @@ $single     = (int)(($san ?? [])['single'] ?? 0);
 <?php foreach ($choices as $name): ?>
                 <li>
                     <label class="sp-choice">
+<?php if ($kept && in_array($name, $current, true)): ?>
+                        <input type="checkbox" checked disabled>
+                        <input type="hidden" name="more[]" value="<?= $e($name) ?>">
+<?php else: ?>
                         <input type="checkbox" name="more[]" value="<?= $e($name) ?>"<?= in_array($name, $more, true) ? ' checked' : '' ?>>
+<?php endif; ?>
                         <span class="sp-choice__main"><?= $e($name) ?></span>
 <?php if (in_array($name, $current, true)): ?>
                         <span class="sp-muted sp-small">on the certificate now</span>
@@ -120,7 +130,11 @@ $single     = (int)(($san ?? [])['single'] ?? 0);
 <?php endforeach; ?>
             </ul>
 <?php endif; ?>
+<?php if ($kept): ?>
+            <p class="sp-help">A name you add is proven before the new certificate is issued.</p>
+<?php else: ?>
             <p class="sp-help">A name you add is proven before the new certificate is issued. A website whose name you remove gets a free certificate from cPanel (AutoSSL) once the new one is installed, where your account has it; otherwise it keeps the current certificate until that one ends.</p>
+<?php endif; ?>
         </div>
     </div>
 <?php endif; ?>

@@ -197,26 +197,36 @@ return [
         $app($dir, $t)->handle('POST', ['page' => 'reissue', 'id' => $id], $form($id, ['shop.example.tld', 'www.example.tld']));
         same(['shop.example.tld', 'www.example.tld'], array_column((array)($sent($t)['submitted_alternative_names'] ?? []), 'name'), 'sent as an extra name');
     },
-    'reissue names: an order that keeps its names offers no choice; the page replaces for the same names' => static function () use ($home, $add, $app, $form, $flow, $sent, $fixed): void {
+    'reissue names: an order that keeps its names may only add; the names on it now are locked' => static function () use ($home, $add, $app, $form, $flow, $sent, $fixed): void {
         $dir  = $home();
         $id   = $add($dir, ['single' => 2, 'wildcard' => 0], $fixed);
         $page = $app($dir, new FakeTransport([]))->handle('GET', ['page' => 'reissue', 'id' => $id], []);
-        check(!str_contains($page, 'Names on the new certificate') && !str_contains($page, 'name="more[]"'), 'no choice of names');
-        check(str_contains($page, 'cannot be changed') && str_contains($page, 'for the same names'), 'the page says so');
+        check(str_contains($page, 'Names on the new certificate') && str_contains($page, 'stay on it'), 'the choice, with the rule');
+        check(str_contains($page, '<input type="hidden" name="more[]" value="shop.example.tld">') && !str_contains($page, 'value="shop.example.tld" checked'), 'the current name is locked');
+        check(str_contains($page, 'name="more[]" value="blog.example.tld">'), 'another name can be added');
+        check(!str_contains($page, 'AutoSSL'), 'nothing about removed names');
 
-        $t    = new FakeTransport($flow(['example.tld', 'shop.example.tld']));
+        $t    = new FakeTransport($flow(['example.tld', 'shop.example.tld', 'blog.example.tld']));
         $html = $app($dir, $t)->handle('POST', ['page' => 'reissue', 'id' => $id], $form($id, ['blog.example.tld']));
         check(str_contains($html, 'A new certificate was requested'), 'started');
-        $body = $sent($t);
-        same($body['existing_alternative_names'], $body['submitted_alternative_names'], 'a posted list changes nothing');
+        same(['shop.example.tld', 'blog.example.tld'], array_column($sent($t)['submitted_alternative_names'], 'name'), 'a name left out of the form stays');
     },
-    'reissue names: an order that keeps its names is never sent other names' => static function () use ($home, $add, $reissuer, $issued, $fixed): void {
+    'reissue names: an order that keeps its names and has no room left is replaced for the same names' => static function () use ($home, $add, $app, $fixed): void {
+        $dir  = $home();
+        $page = $app($dir, new FakeTransport([]))->handle('GET', ['page' => 'reissue', 'id' => $add($dir, ['single' => 1, 'wildcard' => 0], $fixed)], []);
+        check(!str_contains($page, 'name="more[]"'), 'no choice');
+        check(str_contains($page, 'add more names to the order first') && str_contains($page, 'for the same names'), 'the page says how to add one');
+    },
+    'reissue names: an order that keeps its names is never sent without one of them' => static function () use ($home, $add, $reissuer, $issued, $answer, $sent, $fixed): void {
         $dir = $home();
         $id  = $add($dir, ['single' => 2, 'wildcard' => 0], $fixed);
         $t   = new FakeTransport([$issued]);
         $e   = throws(\SslPlugin\Order\ReissueException::class, static fn () => $reissuer($dir, $t)->reissue($id, ['blog.example.tld']));
-        same(Reissuer::NAMES_FIXED, $e->getMessage());
+        same(Reissuer::NAMES_KEPT, $e->getMessage());
         same(1, count($t->sent), 'only the order was read');
-        same([], (new AccountStore($dir, 's'))->read()->get($id)->ownKeyIds === ['key-old'] ? [] : ['a key was made'], 'no new key');
+
+        $t2 = new FakeTransport([$issued, new HttpResponse(200, '{}'), $answer('active', 'ReissuePending', ['example.tld', 'shop.example.tld', 'blog.example.tld'])]);
+        $reissuer($dir, $t2)->reissue($id, ['shop.example.tld', 'blog.example.tld']);
+        same(['shop.example.tld', 'blog.example.tld'], array_column($sent($t2)['submitted_alternative_names'], 'name'), 'adding is fine');
     },
 ];

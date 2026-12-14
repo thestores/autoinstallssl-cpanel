@@ -2,6 +2,11 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.30.1 – 2026-12-14
+- "Replace now" on orders that keep their names allows adding names again, up to what the order includes (for
+  example after more names were bought for the order); the names on the certificate now are locked. When the
+  order has no room left, the page says to add more names to the order first.
+
 ## 0.30.0 – 2026-12-14
 - "Replace now" offers no change of names for orders whose names cannot change: the page says the new certificate
   covers the same names, and such a request is never sent with other names.

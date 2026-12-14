@@ -502,8 +502,10 @@ final class App
         $current  = array_slice(Reissuer::ordered($names, strtolower((string)($record->installed['names'][0] ?? $main))), 1);
         $san      = $record->san;
         // names can change only within what the order includes, so only when that is known
-        $fixed    = Reissuer::namesFixed($record);
-        $offer    = !$takeover && !$fixed && $main !== '' && $san !== null && ((int)($san['single'] ?? 0) > 0 || (int)($san['wildcard'] ?? 0) > 0 || $current !== []);
+        $kept     = Reissuer::namesKept($record);
+        $paid     = (int)($san['single'] ?? 0) + (int)($san['wildcard'] ?? 0);
+        // where names may only be added, the choice is shown when the order has room for one more
+        $offer    = !$takeover && $main !== '' && $san !== null && ($kept ? $paid > count($current) : ($paid > 0 || $current !== []));
         $domains  = $offer ? $this->panel->domains() : null;
         $state    = [
             'id'         => $id,
@@ -514,7 +516,7 @@ final class App
             'takeover'   => $takeover,
             'error'      => null,
             'offerNames' => $offer,
-            'namesFixed' => $fixed && !$takeover,
+            'namesKept'  => $kept && !$takeover,
             'main'       => $main,
             'san'        => $san,
             'current'    => $current,
@@ -537,9 +539,13 @@ final class App
         $dns   = [];
         $notes = [];
         if ($domains !== null && ($post['names_shown'] ?? '') === '1') {
-            $state['more'] = array_values(array_filter(array_map(static fn ($n): string => is_string($n) ? strtolower(trim($n)) : '', (array)($post['more'] ?? [])), static fn (string $n): bool => $n !== ''));
+            $posted = (array)($post['more'] ?? []);
+            if ($kept) {
+                $posted = array_merge($current, $posted); // the names on the certificate now always stay
+            }
+            $state['more'] = array_values(array_unique(array_filter(array_map(static fn ($n): string => is_string($n) ? strtolower(trim($n)) : '', $posted), static fn (string $n): bool => $n !== '')));
             try {
-                $picked = EnrollRequest::pickExtras((array)($post['more'] ?? []), $main,
+                $picked = EnrollRequest::pickExtras($posted, $main,
                     static fn (string $n): bool => in_array($n, $current, true) || $domains->owner($n) !== null, $san);
             } catch (EnrollInputException $e) {
                 $state['errors'] = $e->errors;
