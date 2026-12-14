@@ -2,6 +2,12 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.31.1 – 2026-12-14
+- The certificate authority is no longer asked to check right after a proof is put in place. It looks on its own
+  when the order is placed; after that the background job asks once the proof has been there for five minutes,
+  and the customer's button asks from one minute on. A check asked for too early finds nothing, and Sectigo then
+  does not look again for about an hour: a DNS-validated order on Plesk for Windows waited that hour.
+
 ## 0.31.0 – 2026-12-14
 - A certificate page that waits for something (validation, an install, an unconfirmed request) updates itself
   about every minute instead of asking the customer to reload it. Plain script, no library; it pauses while the

@@ -26,8 +26,12 @@ use SslPlugin\Store\StoreData;
  */
 final class Prover
 {
-    /** the authority is not asked more often than this (seconds), unless a new proof was just placed */
+    /** the authority is not asked more often than this (seconds) */
     public const RECHECK_EVERY = 120;
+    /** the background job does not ask the authority to look before a new proof has been in place this long (seconds) */
+    public const FIRST_RECHECK_AFTER = 300;
+    /** the customer's button does not ask before a new proof has been in place this long (seconds) */
+    public const BUTTON_AFTER = 60;
     /**
      * A file or a DNS record is the first way to prove a name. A DNS proof that has not got through after this
      * long is changed to an approval e-mail by the background job, once per name; the owner is told by e-mail.
@@ -142,12 +146,24 @@ final class Prover
             $rows[] = $row;
         }
 
-        // ask the authority to look: right after a new proof, or when the customer asks and the last time is a while ago
+        // Ask the authority to look. Nothing is asked right after a proof was put in place: the customer asks with
+        // the button (not within BUTTON_AFTER), and the background job asks once the newest proof has been there
+        // for FIRST_RECHECK_AFTER. A check that is asked for and finds nothing is held against the order: for about
+        // an hour the authority does not look again, whatever is asked (seen with Sectigo on 2026-12-14, where a
+        // check asked a second before the DNS service gave the record out cost the customer that hour).
         $asked = false;
         $note  = '';
         $last  = $record->recheckedAt;
-        if ($open !== [] && ($fresh || $ask)) {
-            if (!$fresh && time() - $last < self::RECHECK_EVERY) {
+        if ($open !== [] && $ask) {
+            $since = 0;
+            foreach ($open as $name) {
+                $since = max($since, (int)($proofs[$name]['placed_at'] ?? 0), (int)($waits[$name]['since'] ?? 0));
+            }
+            if ($fallback && $now - $since < self::FIRST_RECHECK_AFTER) {
+                // the job comes back with its next run
+            } elseif (!$fallback && $now - $since < self::BUTTON_AFTER) {
+                $note = 'The proof was put in place a moment ago. Please wait a minute before you ask for a check.';
+            } elseif ($now - $last < self::RECHECK_EVERY) {
                 $note = 'The certificate authority was asked a moment ago. Please give it a few minutes.';
             } else {
                 try {

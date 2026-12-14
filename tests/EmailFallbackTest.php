@@ -163,9 +163,9 @@ return [
         });
         $result = $prover->prove($id, $order([$bare]), false, true);
         same('placed', $result['names'][0]['state'], 'placed without waiting for the next run');
-        check($result['asked'], 'and the authority asked to look');
+        check(!$result['asked'], 'the authority is not asked to look at once: a later run does that');
         same(1, count($changes($transport)));
-        same(3, count($transport->sent), 'the ask, one read, the recheck');
+        same(2, count($transport->sent), 'the ask and one read');
         check(is_file($dir . '/public_html/.well-known/pki-validation/ABC.txt'), 'the file is there');
         check(isset($store->read()->get($id)->waits['example.tld']['asked']), 'the ask is remembered');
     },

@@ -99,14 +99,14 @@ return [
         same(['ran' => false, 'certificates' => []], $job($dir, $cpanel($dir), $transport)->run());
         check(!file_exists($dir . '/.sslplugin') && $transport->sent === [], 'no folder, no calls');
     },
-    'job: a waiting order gets its proof placed and the authority asked, without a page' => static function () use ($home, $cpanel, $job, $add, $order, $waiting): void {
+    'job: a waiting order gets its proof placed without a page; the authority is asked by a later run' => static function () use ($home, $cpanel, $job, $add, $order, $waiting): void {
         $dir       = $home();
         $id        = $add($dir, Snapshot::STAGE_PENDING);
         $transport = new FakeTransport([$order('pending', $waiting), new HttpResponse(204, '')]);
         $report    = $job($dir, $cpanel($dir), $transport)->run();
         check($report['ran'], 'ran');
         same('proof', file_get_contents($dir . '/public_html/.well-known/pki-validation/ABC.txt'));
-        check(str_ends_with($transport->sent[1]['url'], '/validation/recheck'), 'recheck asked');
+        same(1, count($transport->sent), 'no recheck in the run that places the proof');
         same(['name' => 'example.tld', 'names' => 1, 'stage' => 'pending', 'installed' => false], array_intersect_key($report['certificates'][0], ['name' => 1, 'names' => 1, 'stage' => 1, 'installed' => 1]));
         check(!str_contains((string)json_encode($report), 'Ab3'), 'the report carries no token');
         check(!str_contains((string)json_encode($report), '41.73'), 'and no cost');

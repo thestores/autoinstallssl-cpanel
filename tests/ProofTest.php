@@ -114,25 +114,35 @@ return [
         same('_abc.example.tld', ProofDns::fullHost('_ABC.example.tld.', 'example.tld'));
         same('example.tld', ProofDns::fullHost('@', 'example.tld'));
     },
-    'prover: places the file, remembers it, asks the authority once' => static function () use ($home, $uapi, $make, $order, $file, $token): void {
+    'prover: places the file, remembers it, asks the authority only when the customer does' => static function () use ($home, $uapi, $make, $order, $file, $token): void {
         $dir       = $home();
         $transport = new FakeTransport(new HttpResponse(204, ''));
         [$prover, $store, $id] = $make($dir, $uapi($dir), $transport);
 
         $result = $prover->prove($id, $order([$file]));
         same('placed', $result['names'][0]['state']);
-        check($result['asked'], 'the authority is asked right after placing');
+        check(!$result['asked'] && $transport->sent === [], 'the authority is not asked right after placing: it looks on its own');
         same("hash-value\nca.example", file_get_contents($dir . '/public_html/.well-known/pki-validation/ABC123.txt'));
         same('http://example.tld/.well-known/pki-validation/ABC123.txt', $result['names'][0]['file']['url']);
         same('file', $store->read()->get($id)->proofs['example.tld']['kind']);
-        check(str_ends_with($transport->sent[0]['url'], '/validation/recheck') && $transport->sent[0]['body'] === '["example.tld"]', 'recheck call');
 
         $again = $prover->prove($id, $order([$file]));
         same('placed', $again['names'][0]['state']);
-        check(!$again['asked'] && count($transport->sent) === 1, 'a second look does not ask again');
+        check(!$again['asked'] && $transport->sent === [], 'a second look does not ask either');
+
+        $early = $prover->prove($id, $order([$file]), true);
+        check(!$early['asked'] && str_contains($early['note'], 'wait a minute') && $transport->sent === [], 'the button does not ask in the first minute either');
+        $store->update(static function (StoreData $d) use ($id): void {
+            $r = $d->get($id);
+            $r->proofs['example.tld']['placed_at'] = time() - Prover::BUTTON_AFTER - 1;
+            $r->waits['example.tld']['since']      = time() - Prover::BUTTON_AFTER - 1;
+            $d->put($r);
+        });
+        check($prover->prove($id, $order([$file]), true)['asked'], 'after that the button asks');
+        check(str_ends_with($transport->sent[0]['url'], '/validation/recheck') && $transport->sent[0]['body'] === '["example.tld"]', 'recheck call');
 
         $pressed = $prover->prove($id, $order([$file]), true);
-        check(!$pressed['asked'] && $pressed['note'] !== '', 'pressing the button too soon is answered with a note');
+        check(!$pressed['asked'] && $pressed['note'] !== '', 'pressing the button again too soon is answered with a note');
         same(1, count($transport->sent));
 
         $store->update(static function (StoreData $d) use ($id): void {
@@ -141,6 +151,28 @@ return [
             $d->put($r);
         });
         check($prover->prove($id, $order([$file]), true)['asked'], 'later the button asks again');
+    },
+    'prover: the background job asks only once the proof has been in place for a while' => static function () use ($home, $uapi, $make, $order, $file): void {
+        $dir       = $home();
+        $transport = new FakeTransport(new HttpResponse(204, ''));
+        [$prover, $store, $id] = $make($dir, $uapi($dir), $transport);
+
+        check(!$prover->prove($id, $order([$file]), true, true)['asked'] && $transport->sent === [], 'the run that places the proof does not ask');
+        check(!$prover->prove($id, $order([$file]), true, true)['asked'] && $transport->sent === [], 'nor does a run a moment later');
+
+        $age = static function (int $seconds) use ($store, $id): void {
+            $store->update(static function (StoreData $d) use ($id, $seconds): void {
+                $r = $d->get($id);
+                $r->proofs['example.tld']['placed_at'] = time() - $seconds;
+                $r->waits['example.tld']['since']      = time() - $seconds;
+                $d->put($r);
+            });
+        };
+        $age(Prover::FIRST_RECHECK_AFTER - 20);
+        check(!$prover->prove($id, $order([$file]), true, true)['asked'], 'still too early');
+        $age(Prover::FIRST_RECHECK_AFTER + 1);
+        check($prover->prove($id, $order([$file]), true, true)['asked'], 'asked once the proof has been there long enough');
+        same(1, count($transport->sent));
     },
     'prover: a file nobody can see from outside is reported' => static function () use ($home, $uapi, $make, $order, $file, $done): void {
         $dir = $home();
@@ -195,7 +227,7 @@ return [
         check(str_contains($row['note'], 'added to the DNS zone on this server'), 'says what was done');
         same(['host' => '_abc.example.tld', 'type' => 'CNAME', 'value' => 'xyz.ca-validation.tld'], $row['dns']);
         same('dns', $store->read()->get($record->id)->proofs['example.tld']['kind'], 'remembered, so it is removed after the issue');
-        check($result['asked'], 'the authority is asked to look');
+        check(!$result['asked'], 'the authority is not asked at once');
 
         $prover->cleanup($record->id);
         same(1, count($zones->removed), 'taken away with the other proofs');
@@ -242,8 +274,15 @@ return [
     },
     'prover: a failed recheck is not an error, and nothing happens once the order no longer waits' => static function () use ($home, $uapi, $make, $order, $file): void {
         $dir = $home();
-        [$prover, , $id] = $make($dir, $uapi($dir), new FakeTransport(new TransportException('down', false)));
-        $result = $prover->prove($id, $order([$file]));
+        [$prover, $store, $id] = $make($dir, $uapi($dir), new FakeTransport(new TransportException('down', false)));
+        $prover->prove($id, $order([$file]));
+        $store->update(static function (StoreData $d) use ($id): void {
+            $r = $d->get($id);
+            $r->proofs['example.tld']['placed_at'] = time() - 600;
+            $r->waits['example.tld']['since']      = time() - 600;
+            $d->put($r);
+        });
+        $result = $prover->prove($id, $order([$file]), true);
         same('placed', $result['names'][0]['state']);
         check(!$result['asked'] && str_contains($result['note'], 'checks on its own'), 'explained');
 
