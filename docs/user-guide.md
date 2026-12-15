@@ -12,7 +12,9 @@ You need a **certificate token** from your hosting provider. The token says whic
    want: the `www.` address, other domains and subdomains of your account. If your order includes wildcard
    names, *More options* also lists `*.` names (for example `*.example.com`, every subdomain of example.com);
    they are always proven with a DNS record.
-4. Fill in the contact and send the form.
+4. Fill in the contact and send the form. An organisation-validated certificate (OV or EV) also asks for your
+   organisation's legal name and address, exactly as registered; the certificate authority checks them in official
+   registers and may phone the organisation, which usually takes one to three days (a few more for EV).
 
 That is all. The private key is created in your cPanel account, the order is placed, the domain is proven and
 the certificate is installed, usually within a few minutes. You can close the page; the work goes on without you.

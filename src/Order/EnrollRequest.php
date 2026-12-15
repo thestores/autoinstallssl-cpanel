@@ -32,6 +32,12 @@ final class EnrollRequest
         public readonly array $contact,
         /** @var string[] names no validation file can be served for (the panel says so): always a DNS record */
         private readonly array $dnsOnly = [],
+        /**
+         * The organisation an OV / EV certificate is issued to, in the Gateway's shape {name, address_line_1,
+         * address_line_2, city, region, country, postal_code, phone}; null for domain-validated orders.
+         * @var array<string,string>|null
+         */
+        public readonly ?array $organization = null,
     ) {
     }
 
@@ -103,13 +109,91 @@ final class EnrollRequest
             $errors['phone'] = Lang::t('Please enter a phone number with the country code, for example +37120000000.');
         }
 
+        // OV / EV: the certificate authority checks the organisation, so it must be the real one
+        $organization = null;
+        if (in_array($product['validation'] ?? '', ['OV', 'EV'], true)) {
+            [$organization, $orgErrors] = self::organization($text, $contact['phone']);
+            $errors += $orgErrors;
+        }
+
         if ($errors !== []) {
             throw new EnrollInputException($errors);
         }
 
         $dnsOnly = method_exists($domains, 'provenByDnsOnly') ? array_values(array_filter($extra, static fn (string $n): bool => $domains->provenByDnsOnly($n))) : [];
 
-        return new self($common, $extra, $keyType, $proof, $contact, $dnsOnly);
+        return new self($common, $extra, $keyType, $proof, $contact, $dnsOnly, $organization);
+    }
+
+    /** The organisation fields of the form, as the posted field => the Gateway's field. */
+    public const ORG_FIELDS = [
+        'org_name' => 'name', 'org_address' => 'address_line_1', 'org_address2' => 'address_line_2', 'org_city' => 'city',
+        'org_region' => 'region', 'org_country' => 'country', 'org_postal' => 'postal_code', 'org_phone' => 'phone',
+    ];
+
+    /**
+     * The organisation of an OV / EV order, checked.
+     *
+     * @param \Closure(string):string $text reads a posted field
+     * @return array{0:array<string,string>,1:array<string,string>} the organisation and the errors per field
+     */
+    private static function organization(\Closure $text, string $contactPhone): array
+    {
+        $clean  = static fn (string $v, int $max): string => mb_substr(trim((string)preg_replace('/\s+/u', ' ', (string)preg_replace('/[\x00-\x1F\x7F]/u', ' ', $v))), 0, $max);
+        $org    = [];
+        $errors = [];
+        foreach (self::ORG_FIELDS as $field => $key) {
+            $org[$key] = $clean($text($field), $key === 'name' ? 64 : 100);
+        }
+        $org['country'] = strtoupper($org['country']);
+        $org['phone']   = (string)preg_replace('/[^0-9+]/', '', $org['phone']);
+        if ($org['phone'] === '') {
+            $org['phone'] = $contactPhone;
+        }
+        $need = [
+            'org_name'    => [$org['name'], Lang::t('Please enter the legal name of the organisation.')],
+            'org_address' => [$org['address_line_1'], Lang::t('Please enter the street address of the organisation.')],
+            'org_city'    => [$org['city'], Lang::t('Please enter the city.')],
+            'org_region'  => [$org['region'], Lang::t('Please enter the state, province or region.')],
+            'org_postal'  => [$org['postal_code'], Lang::t('Please enter the postal code.')],
+        ];
+        foreach ($need as $field => [$value, $message]) {
+            if (mb_strlen($value) < 2) {
+                $errors[$field] = $message;
+            }
+        }
+        if (!preg_match('/^[A-Z]{2}$/', $org['country'])) {
+            $errors['org_country'] = Lang::t('Please enter the two-letter country code, for example DE.');
+        }
+        if (!preg_match('/^\+?[0-9]{6,15}$/', $org['phone'])) {
+            $errors['org_phone'] = Lang::t('Please enter a phone number with the country code, for example +37120000000.');
+        }
+
+        return [$org, $errors];
+    }
+
+    /** @return array<string,string> the organisation as subject fields of the certificate request, [] for DV */
+    public function csrSubject(): array
+    {
+        return self::subjectOf($this->organization);
+    }
+
+    /**
+     * @param array<string,mixed>|null $organization in the Gateway's shape
+     * @return array<string,string> the subject fields of a certificate request
+     */
+    public static function subjectOf(?array $organization): array
+    {
+        if ($organization === null || !is_string($organization['name'] ?? null) || $organization['name'] === '') {
+            return [];
+        }
+
+        return array_filter([
+            'countryName'         => (string)($organization['country'] ?? ''),
+            'stateOrProvinceName' => (string)($organization['region'] ?? ''),
+            'localityName'        => (string)($organization['city'] ?? ''),
+            'organizationName'    => (string)$organization['name'],
+        ], static fn (string $v): bool => $v !== '');
     }
 
     /**
@@ -206,7 +290,7 @@ final class EnrollRequest
             'key_type' => $this->keyType,
             'proof'    => $this->proof,
             'contact'  => $this->contact,
-        ];
+        ] + ($this->organization !== null ? ['organization' => $this->organization] : []);
     }
 
     /**
@@ -223,7 +307,7 @@ final class EnrollRequest
         $known = $this->names();
 
         return new self($this->commonName, $this->extraNames, $this->keyType, $this->proof, $this->contact,
-            array_values(array_unique(array_merge($this->dnsOnly, array_values(array_intersect($names, $known))))));
+            array_values(array_unique(array_merge($this->dnsOnly, array_values(array_intersect($names, $known))))), $this->organization);
     }
 
     /** The method the Gateway is told for one name. */
@@ -244,6 +328,9 @@ final class EnrollRequest
             'common_name' => ['name' => $this->commonName, 'validation_method' => $this->methodFor($this->commonName)],
             'contacts'    => ['administrator' => $person, 'technical' => $person],
         ];
+        if ($this->organization !== null) {
+            $body['contacts']['organization'] = $this->organization;
+        }
         if ($this->extraNames !== []) {
             $body['alternative_names'] = array_map(fn (string $n): array => ['name' => $n, 'validation_method' => $this->methodFor($n)], $this->extraNames);
         }

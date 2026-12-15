@@ -117,6 +117,7 @@ return [
         $good = [
             ['PUT', '', '{"csr":"x","common_name":{"name":"a.tld","validation_method":"http"},"contacts":{"administrator":{"first_name":"A","last_name":"B","email":"a@a.tld","phone":"+3712","title":"Administrator"},"technical":{"first_name":"A"}},"alternative_names":[{"name":"www.a.tld","validation_method":"http"}]}'],
             ['POST', '', '{"csr":"x","common_name":{"name":"a.tld","validation_method":"dns"},"existing_alternative_names":[{"name":"www.a.tld"}],"submitted_alternative_names":[{"name":"www.a.tld","validation_method":"dns"}]}'],
+            ['PUT', '', '{"csr":"x","common_name":{"name":"a.tld","validation_method":"dns"},"contacts":{"administrator":{"first_name":"A"},"technical":{"first_name":"A"},"organization":{"name":"A Ltd","address_line_1":"Street 1","address_line_2":"","city":"Riga","region":"Riga","country":"LV","postal_code":"LV-1010","phone":"+37120000000"}}}'],
             ['PATCH', '/validation/change', '{"domain":{"name":"a.tld","validation_method":"dns"}}'],
             ['POST', '/validation/recheck', '["a.tld","www.a.tld"]'],
         ];

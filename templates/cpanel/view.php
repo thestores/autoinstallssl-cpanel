@@ -30,6 +30,7 @@
  * @var array{id:string,name:string}|null $renews  the certificate this order renews, while that is still in place
  * @var string $orderEnds  date the order ends, '' when not known
  * @var string $orderTerm  the period the order was bought for ("2 years"), '' when not known
+ * @var string $orgCheck  'OV' / 'EV' when the certificate authority also checks the organisation, '' otherwise
  * @var bool $lastOne  the installed certificate runs to the end of the order
  * @var bool $downloadable  installed here: its files can be downloaded
  * @var array<string,bool>|null $redirects  the websites it is installed on, with the panel's HTTPS redirect on/off; null: not offered
@@ -133,6 +134,10 @@ $renewBtns  = ($renewal['url'] !== '' ? '<a class="sp-btn sp-btn--primary" href=
         </form>
     </div>
 </div>
+<?php endif; ?>
+
+<?php if (($orgCheck ?? '') !== '' && $stage === 'pending'): ?>
+<?= $this->part('notice', ['tone' => 'info', 'title' => $tr('The organisation is being checked'), 'text' => $tr('Besides the domain names, the certificate authority checks your organisation in official registers and may call its phone number or write to the contact. This usually takes one to three days, a few more for EV. Please answer them; nothing else is needed here.')]) ?>
 <?php endif; ?>
 
 <?php if ($stale !== null): ?>

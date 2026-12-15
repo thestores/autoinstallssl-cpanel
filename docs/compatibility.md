@@ -24,7 +24,7 @@ certificates; no production server has run it yet.
 | Wildcard (DNS proof, installed on subdomains one level below) | Built and unit-tested, not tried end to end |
 | RSA 2048 key | Tried |
 | RSA 4096 and ECDSA keys | Offered on the form, not tried end to end |
-| Organisation and extended validation (OV / EV) | Not built |
+| Organisation and extended validation (OV / EV) | Organisation details on the form, order placed with a test token of one seller (the other seller's tokens do not say the validation type) |
 | Tokens of both sellers | Tried with test tokens of both |
 
 ## Proving the domain

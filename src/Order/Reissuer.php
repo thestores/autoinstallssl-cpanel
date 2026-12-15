@@ -192,7 +192,8 @@ final class Reissuer
                 $r->ownsKey($key['id']);
                 $r->operation['data']['key_id'] = $key['id'];
             });
-            $csr = LocalCsr::build($this->keys->keyText($key['id']), $names[0]);
+            // an OV / EV certificate keeps the organisation it was issued to
+            $csr = LocalCsr::build($this->keys->keyText($key['id']), $names[0], EnrollRequest::subjectOf(is_array($record->choices['organization'] ?? null) ? $record->choices['organization'] : null));
         } catch (PanelException | \InvalidArgumentException $e) {
             throw $this->fail($recordId, new ReissueException(Lang::t('{panel} could not create the private key for the new certificate.', ['panel' => PanelName::get()]) . ' ' . $e->getMessage(), PanelName::tag() . ' · ' . $trace));
         }

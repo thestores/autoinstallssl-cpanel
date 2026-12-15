@@ -2,6 +2,13 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.38.0 – 2026-12-15
+- Organisation-validated certificates (OV / EV): when the order says it is one, the form asks for the
+  organisation's legal name, address and phone (the contact's phone if left empty) and sends them with the order.
+  The certificate request names the organisation too, also on a later replacement, and a renewal form starts with
+  the same details. While the order waits, the certificate's page says the organisation is being checked. Known
+  for the 54-character tokens only; the 64-character tokens do not say the validation type.
+
 ## 0.37.0 – 2026-12-15
 - For the 54-character tokens the order form now knows the product's own rules: a certificate that cannot be a
   wildcard no longer offers one, and a wildcard-only certificate is a wildcard without asking. The root relay

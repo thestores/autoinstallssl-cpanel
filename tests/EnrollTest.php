@@ -114,6 +114,26 @@ return [
         same(['*.example.tld'], EnrollRequest::fromForm(['wildcard' => '1'] + $form, new AccountDomains($uapi()), null, ['wildcard' => 'yes'])->names(), 'the customer\'s choice');
         same(['example.tld'], EnrollRequest::fromForm($form, new AccountDomains($uapi()), null, ['wildcard' => 'yes'])->names());
     },
+    'form: OV / EV orders ask for the organisation and send it with the order and in the request (CP-33)' => static function () use ($uapi, $form, $rsa): void {
+        $ov  = ['validation' => 'OV', 'wildcard' => 'no', 'dcv' => ['http']];
+        $e   = throws(EnrollInputException::class, static fn () => EnrollRequest::fromForm($form, new AccountDomains($uapi()), null, $ov));
+        same(['org_name', 'org_address', 'org_city', 'org_region', 'org_postal', 'org_country'], array_keys($e->errors), 'each missing field named, phone falls back to the contact');
+        $org = ['org_name' => ' Example  Ltd ', 'org_address' => 'Main street 1', 'org_city' => 'Riga', 'org_region' => 'Riga', 'org_postal' => 'LV-1010', 'org_country' => 'lv'];
+        $r   = EnrollRequest::fromForm($org + $form, new AccountDomains($uapi()), null, $ov);
+        $body = $r->toGateway();
+        same('Example Ltd', $body['contacts']['organization']['name'], 'spaces tidied');
+        same('LV', $body['contacts']['organization']['country']);
+        same($body['contacts']['administrator']['phone'], $body['contacts']['organization']['phone'], 'the contact\'s phone when none is given');
+        same('', $body['contacts']['organization']['address_line_2']);
+        same($body['contacts']['organization'], $r->choices()['organization'], 'kept for the renewal form');
+        same(['countryName' => 'LV', 'stateOrProvinceName' => 'Riga', 'localityName' => 'Riga', 'organizationName' => 'Example Ltd'], $r->csrSubject());
+        same(['commonName' => 'example.tld'] + $r->csrSubject(), LocalCsr::subject(LocalCsr::build($rsa, 'example.tld', $r->csrSubject())), 'the request names the organisation');
+        $bad = throws(EnrollInputException::class, static fn () => EnrollRequest::fromForm(['org_country' => 'Latvia', 'org_phone' => 'x1'] + $org + $form, new AccountDomains($uapi()), null, $ov));
+        same(['org_country', 'org_phone'], array_keys($bad->errors));
+        $dv = EnrollRequest::fromForm($org + $form, new AccountDomains($uapi()), null, ['validation' => 'DV'] + $ov);
+        check(!isset($dv->toGateway()['contacts']['organization']) && $dv->csrSubject() === [] && !isset($dv->choices()['organization']), 'DV: no organisation anywhere');
+        check(!isset(EnrollRequest::fromForm($org + $form, new AccountDomains($uapi()))->toGateway()['contacts']['organization']), 'product not known: none');
+    },
     'snapshot: the product block the relay adds is read; without it nothing is known' => static function (): void {
         $answer = ['order' => ['status' => 'pending'], 'items' => [['type' => 'certificate', 'product_id' => 'x', 'product' => ['validation' => 'ov', 'dcv' => ['email', 'DNS-TXT'], 'common_name' => ['wildcard_allowed' => true, 'single_allowed' => false]]]]];
         same(['validation' => 'OV', 'wildcard' => 'only', 'dcv' => ['email', 'dns-txt']], Snapshot::fromGateway($answer)->product);

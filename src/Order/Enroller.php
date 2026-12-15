@@ -57,7 +57,7 @@ final class Enroller
                 $r->ownsKey($key['id']);
                 $r->operation['data']['key_id'] = $key['id'];
             });
-            $csr = LocalCsr::build($this->keys->keyText($key['id']), $request->commonName);
+            $csr = LocalCsr::build($this->keys->keyText($key['id']), $request->commonName, $request->csrSubject());
         } catch (PanelException $e) {
             $this->change($recordId, static fn (Record $r) => $r->finish());
             throw new EnrollException(Lang::t('{panel} could not create the private key for this certificate.', ['panel' => PanelName::get()]) . ' ' . $e->getMessage(), $trace);

@@ -226,6 +226,9 @@ Commands: `version`, `store:list` (the account's certificates), `job:run` (run t
 - Under the Meridian theme the page opens on its own, in Meridian's fonts with a *Back to cPanel* link: cPanel 138
   gives no Meridian frame to any third-party page (its extensions can only add cards). When a later cPanel offers
   one, the plugin uses it without an update.
-- Organisation and extended validation (OV / EV) are not built.
+- Organisation and extended validation (OV / EV): the form asks for the organisation only when the order says
+  it is OV / EV, which is known for the 54-character tokens (with reseller API credentials saved). With the
+  64-character tokens the validation type cannot be read, so an OV / EV order is sent without organisation
+  details and the certificate authority asks the reseller for them.
 - A reseller has no overview of their accounts' certificates.
 - English only.

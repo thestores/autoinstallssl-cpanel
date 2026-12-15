@@ -13,7 +13,8 @@
  * @var string[] $keyTypes
  * @var string $renewing  main name of the certificate this order renews, '' for a first order
  * @var array<string,int>|null $san  extra names the order includes {single, wildcard}; null = not known
- * @var array<string,mixed>|null $product  the product's rules where known: wildcard 'no' | 'yes' | 'only' | ''
+ * @var array<string,mixed>|null $product  the product's rules where known: wildcard 'no' | 'yes' | 'only' | '',
+ *                                           validation 'DV' | 'OV' | 'EV' | ''
  * @var array<int,array{name:string,text:string}> $warnings  found before sending: the customer confirms or changes the form
  * @var array<int,array{name:string,text:string}> $notes     found before sending, only told
  */
@@ -21,6 +22,8 @@ $val     = static fn (string $key): string => is_string($values[$key] ?? null) ?
 // the product says whether the main name may be a wildcard: 'no' hides the choice, 'only' makes it fixed
 $wildRule = in_array($product['wildcard'] ?? '', ['no', 'yes', 'only'], true) ? (string)$product['wildcard'] : '';
 $wildRule = $wildRule === 'yes' ? '' : $wildRule;
+// OV / EV: the certificate names the organisation, and the certificate authority checks it
+$orgCheck = in_array($product['validation'] ?? '', ['OV', 'EV'], true) ? (string)$product['validation'] : '';
 $chosen  = $val('domain') !== '' ? $val('domain') : ($domains[0]['name'] ?? '');
 $more    = is_array($values['more'] ?? null) ? $values['more'] : [];
 $bad     = static fn (string $key): string => isset($errors[$key]) ? ' sp-input--bad' : '';
@@ -149,6 +152,33 @@ $showPlain = $offerMore || $morePlain !== [] || (isset($errors['more']) && !$off
             </div>
         </div>
     </div>
+
+<?php if ($orgCheck !== ''): ?>
+    <div class="sp-card">
+        <div class="sp-card__head"><h2 class="sp-subtitle"><?= $t('Organisation') ?></h2></div>
+        <div class="sp-card__body">
+            <p class="sp-help sp-help--top"><?= $orgCheck === 'EV' ? $t('This certificate shows your organisation\'s name. The certificate authority checks the organisation in official registers and calls its phone number before issuing, which usually takes a few days. Enter the details exactly as registered.') : $t('This certificate shows your organisation\'s name. The certificate authority checks the organisation in official registers and may call its phone number before issuing, which usually takes one to three days. Enter the details exactly as registered.') ?></p>
+            <div class="sp-fields">
+<?php foreach ([
+    ['org_name', $tr('Legal name of the organisation'), 64, 'organization', true],
+    ['org_address', $tr('Street address'), 100, 'address-line1', true],
+    ['org_address2', $tr('Address line 2 (optional)'), 100, 'address-line2', false],
+    ['org_city', $tr('City'), 100, 'address-level2', true],
+    ['org_region', $tr('State, province or region'), 100, 'address-level1', true],
+    ['org_postal', $tr('Postal code'), 20, 'postal-code', true],
+    ['org_country', $tr('Country code (two letters, for example DE)'), 2, 'country', true],
+    ['org_phone', $tr('Organisation phone (optional: the contact\'s phone is used)'), 20, 'tel', false],
+] as [$field, $label, $max, $auto, $required]): ?>
+                <div>
+                    <label class="sp-label" for="sp-<?= $e($field) ?>"><?= $e($label) ?></label>
+                    <input class="sp-input<?= $bad($field) ?>" id="sp-<?= $e($field) ?>" name="<?= $e($field) ?>" type="<?= $field === 'org_phone' ? 'tel' : 'text' ?>" maxlength="<?= (int)$max ?>" autocomplete="<?= $e($auto) ?>"<?= $required ? ' required' : '' ?><?= $field === 'org_country' ? ' pattern="[A-Za-z]{2}"' : '' ?> value="<?= $e($val($field)) ?>">
+                    <?= $problem($field) ?>
+                </div>
+<?php endforeach; ?>
+            </div>
+        </div>
+    </div>
+<?php endif; ?>
 
     <div class="sp-card">
         <div class="sp-card__head"><h2 class="sp-subtitle"><?= $t('How to prove you own the domain') ?></h2></div>

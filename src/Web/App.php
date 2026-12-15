@@ -358,7 +358,7 @@ final class App
         }
 
         // what was typed comes back into the form if anything is wrong
-        foreach (['domain', 'wildcard', 'www', 'key_type', 'proof', 'first_name', 'last_name', 'email', 'phone'] as $field) {
+        foreach (array_merge(['domain', 'wildcard', 'www', 'key_type', 'proof', 'first_name', 'last_name', 'email', 'phone'], array_keys(EnrollRequest::ORG_FIELDS)) as $field) {
             $state['values'][$field] = is_string($post[$field] ?? null) ? mb_substr(trim($post[$field]), 0, 200) : '';
         }
         $state['values']['more'] = array_values(array_filter((array)($post['more'] ?? []), 'is_string'));
@@ -926,6 +926,8 @@ final class App
             'renews'    => $renews !== null && !Renewal::retired($renews) ? ['id' => $renews->id, 'name' => (string)($renews->names[0] ?? '')] : null,
             'orderEnds' => View::date($record->orderEndsAt),
             'orderTerm' => View::term($record->termMonths),
+            // OV / EV: the certificate authority checks the organisation too; no status for it comes with the order
+            'orgCheck'  => in_array($record->product['validation'] ?? '', ['OV', 'EV'], true) ? (string)$record->product['validation'] : '',
             'id'        => $record->id,
             'title'     => $record->names[0] ?? Lang::t('New certificate'),
             'status'    => Status::of($record, ($renewal['successor'] ?? '') !== ''),

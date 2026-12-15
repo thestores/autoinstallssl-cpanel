@@ -54,7 +54,9 @@ final class Relay
         'POST /validation/recheck' => [],
     ];
     /** fields allowed inside those: a name with its method, the two contacts and their details */
-    private const INNER = ['name', 'validation_method', 'administrator', 'technical', 'first_name', 'last_name', 'email', 'phone', 'title'];
+    private const INNER = ['name', 'validation_method', 'administrator', 'technical', 'first_name', 'last_name', 'email', 'phone', 'title',
+        // the organisation of an OV / EV order
+        'organization', 'address_line_1', 'address_line_2', 'city', 'region', 'country', 'postal_code'];
 
     public function __construct(
         private readonly HttpTransport $transport,

@@ -170,6 +170,11 @@ final class Renewal
                 $values[$field] = $choices['contact'][$field];
             }
         }
+        foreach (EnrollRequest::ORG_FIELDS as $field => $key) {
+            if (is_string($choices['organization'][$key] ?? null) && $choices['organization'][$key] !== '') {
+                $values[$field] = $choices['organization'][$key];
+            }
+        }
 
         return array_filter($values, static fn (mixed $v): bool => $v !== '' && $v !== null);
     }
