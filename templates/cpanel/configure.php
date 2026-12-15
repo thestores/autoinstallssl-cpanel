@@ -30,9 +30,15 @@ $san      = isset($san) && is_array($san) ? $san : null;
 // extra names are offered when the order includes some, or when it is not known (then the authority decides)
 $extras   = $san === null ? null : (int)($san['single'] ?? 0);
 $extraNames = isset($extraNames) && is_array($extraNames) ? array_values(array_filter($extraNames, 'is_string')) : [];
+// wildcard extra names (*.domain) only when the order says it includes some: each one covers every subdomain
+$wildExtras = $san === null ? 0 : (int)($san['wildcard'] ?? 0);
 $offerMore = (count($domains) > 1 || $extraNames !== []) && ($extras === null || $extras > 0);
+$offerWild = $wildExtras > 0 && $domains !== [];
 $wwwOn    = $val('www') === '1' || in_array('www.' . $chosen, $more, true);
-$tooMany  = $extras !== null && count($more) > $extras && !isset($errors['more']);
+$morePlain = array_values(array_filter($more, static fn ($n): bool => is_string($n) && !str_starts_with($n, '*.')));
+$tooMany  = $extras !== null && count($morePlain) > $extras && !isset($errors['more']);
+// the plain list shows the error about the names unless only the wildcard list is on the page
+$showPlain = $offerMore || $morePlain !== [] || (isset($errors['more']) && !$offerWild);
 ?>
 <a class="sp-back" href="<?= $e($self . '?page=view&id=' . rawurlencode($id)) ?>">&larr; <?= $t('Back') ?></a>
 <div class="sp-head">
@@ -54,7 +60,7 @@ $tooMany  = $extras !== null && count($more) > $extras && !isset($errors['more']
 <?php endif; ?>
 
 <?php if ($tooMany): ?>
-<?= $this->part('notice', ['tone' => 'warning', 'title' => $tr('Fewer extra names in this order'), 'text' => ($extras === 0 ? $tr('This order protects one domain, the current certificate has {n} extra names.', ['n' => count($more)]) : $tr('This order includes {extra}, the current certificate has {n}.', ['extra' => $extraCount($extras), 'n' => count($more)])) . ' ' . $tr('Please untick the names you no longer need under More options.')]) ?>
+<?= $this->part('notice', ['tone' => 'warning', 'title' => $tr('Fewer extra names in this order'), 'text' => ($extras === 0 ? $tr('This order protects one domain, the current certificate has {n} extra names.', ['n' => count($morePlain)]) : $tr('This order includes {extra}, the current certificate has {n}.', ['extra' => $extraCount($extras), 'n' => count($morePlain)])) . ' ' . $tr('Please untick the names you no longer need under More options.')]) ?>
 <?php endif; ?>
 
 <?php if (($warnings ?? []) !== []): ?>
@@ -170,7 +176,7 @@ $tooMany  = $extras !== null && count($more) > $extras && !isset($errors['more']
     </div>
 
     <details class="sp-card sp-more"<?= ($more !== [] || $val('wildcard') === '1' || isset($errors['more']) || $tooMany || isset($errors['key_type']) || ($val('key_type') !== '' && $val('key_type') !== 'rsa-2048')) ? ' open' : '' ?>>
-        <summary class="sp-card__head"><h2 class="sp-subtitle"><?= $t('More options') ?></h2><span class="sp-muted sp-small"><?= $offerMore ? $t('Wildcard, extra names, key type') : $t('Wildcard, key type') ?></span></summary>
+        <summary class="sp-card__head"><h2 class="sp-subtitle"><?= $t('More options') ?></h2><span class="sp-muted sp-small"><?= $offerMore || $offerWild ? $t('Wildcard, extra names, key type') : $t('Wildcard, key type') ?></span></summary>
         <div class="sp-card__body sp-stack">
             <div>
                 <label class="sp-check">
@@ -179,7 +185,7 @@ $tooMany  = $extras !== null && count($more) > $extras && !isset($errors['more']
                 </label>
                 <p class="sp-help"><?= $t('Only for wildcard products. A wildcard is always proven with a DNS record.') ?></p>
             </div>
-<?php if ($offerMore || $more !== [] || isset($errors['more'])): ?>
+<?php if ($showPlain): ?>
             <div>
                 <p class="sp-label"><?= $extras !== null && $extras > 0 ? $t('Extra names (up to {n})', ['n' => $extras]) : $t('Extra names') ?></p>
                 <p class="sp-help sp-help--top"><?= $extras !== null && $extras > 0 ? $t('Your certificate includes {extra} besides the domain above.', ['extra' => $extraCount($extras)]) : $t('Only if your certificate covers more than one name.') ?></p>
@@ -198,6 +204,26 @@ $tooMany  = $extras !== null && count($more) > $extras && !isset($errors['more']
                         <label class="sp-choice">
                             <input type="checkbox" name="more[]" value="<?= $e($extraName) ?>"<?= in_array($extraName, $more, true) ? ' checked' : '' ?>>
                             <span class="sp-choice__main"><?= $e($extraName) ?></span>
+                        </label>
+                    </li>
+<?php endforeach; ?>
+                </ul>
+            </div>
+<?php endif; ?>
+<?php if ($offerWild): ?>
+            <div>
+                <p class="sp-label"><?= $t('Extra wildcard names (up to {n})', ['n' => $wildExtras]) ?></p>
+                <p class="sp-help sp-help--top"><?= $wildExtras === 1 ? $t('Your order also includes 1 extra wildcard name. It protects every subdomain of the domain and is always proven with a DNS record.') : $t('Your order also includes {n} extra wildcard names. Each one protects every subdomain of its domain and is always proven with a DNS record.', ['n' => $wildExtras]) ?></p>
+<?php if (!$showPlain): ?>
+                <?= $problem('more') ?>
+<?php endif; ?>
+                <ul class="sp-choices sp-choices--scroll">
+<?php foreach ($domains as $domain): ?>
+<?php $wildName = '*.' . $domain['name']; ?>
+                    <li>
+                        <label class="sp-choice">
+                            <input type="checkbox" name="more[]" value="<?= $e($wildName) ?>"<?= in_array($wildName, $more, true) ? ' checked' : '' ?>>
+                            <span class="sp-choice__main"><?= $e($wildName) ?></span>
                         </label>
                     </li>
 <?php endforeach; ?>

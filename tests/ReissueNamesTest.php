@@ -232,4 +232,22 @@ return [
         $reissuer($dir, $t2)->reissue($id, ['shop.example.tld', 'blog.example.tld']);
         same(['shop.example.tld', 'blog.example.tld'], array_column($sent($t2)['submitted_alternative_names'], 'name'), 'adding is fine');
     },
+    'reissue names: wildcard extra names of the order are offered after the plain names and proven by DNS' => static function () use ($home, $add, $app, $form, $flow, $sent): void {
+        $dir  = $home();
+        $page = $app($dir, new FakeTransport([]))->handle('GET', ['page' => 'reissue', 'id' => $add($dir, ['single' => 2, 'wildcard' => 1])], []);
+        check(str_contains($page, 'value="*.example.tld">') && str_contains($page, 'value="*.other.tld">') && str_contains($page, 'includes 1 extra wildcard name'), 'offered, with the number');
+        check(strpos($page, 'value="other.tld"') < strpos($page, 'value="*.example.tld"'), 'after the plain names');
+        $none = $app($dir, new FakeTransport([]))->handle('GET', ['page' => 'reissue', 'id' => $add($dir)], []);
+        check(!str_contains($none, 'value="*.') && !str_contains($none, 'extra wildcard'), 'not on an order without them');
+
+        $id = $add($dir, ['single' => 2, 'wildcard' => 1]);
+        $t  = new FakeTransport($flow(['example.tld', 'shop.example.tld', '*.example.tld']));
+        $html = $app($dir, $t)->handle('POST', ['page' => 'reissue', 'id' => $id], $form($id, ['shop.example.tld', '*.example.tld']));
+        check(str_contains($html, 'A new certificate was requested'), 'started');
+        $body  = $sent($t);
+        $names = array_merge($body['existing_alternative_names'] ?? [], $body['submitted_alternative_names'] ?? []);
+        $wild  = array_values(array_filter($names, static fn (array $n): bool => $n['name'] === '*.example.tld'));
+        same(1, count($wild), 'sent once');
+        same('dns', $wild[0]['validation_method'] ?? '', 'with a DNS record');
+    },
 ];

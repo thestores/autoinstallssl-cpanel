@@ -613,6 +613,15 @@ final class App
         if (method_exists($domains, 'extraNames')) {
             $all = array_merge($all, array_map('strtolower', array_map('strval', $domains->extraNames())));
         }
+        // an order with wildcard extra names: *.domain for each of the account's domains, after the plain names
+        if ((int)($san['wildcard'] ?? 0) > 0) {
+            foreach ($domains->all() as $d) {
+                $name = strtolower((string)($d['name'] ?? ''));
+                if ($name !== '' && !str_starts_with($name, '*.')) {
+                    $all[] = '*.' . $name;
+                }
+            }
+        }
 
         return array_values(array_filter(array_unique(array_merge($current, $all)), static fn (string $n): bool => $n !== '' && $n !== $main));
     }

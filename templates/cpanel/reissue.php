@@ -43,6 +43,7 @@ $current    = $current ?? [];
 $errors     = $errors ?? [];
 $warnings   = $warnings ?? [];
 $single     = (int)(($san ?? [])['single'] ?? 0);
+$wild       = (int)(($san ?? [])['wildcard'] ?? 0);
 ?>
 <?php if ($warnings !== []): ?>
 <div class="sp-notice sp-notice--warning" role="alert">
@@ -104,6 +105,9 @@ $single     = (int)(($san ?? [])['single'] ?? 0);
             <p><?= ($single === 1 ? $th('{main} stays the main name, and the names on the certificate now stay on it. Your order includes 1 extra name: you can add names up to that number.', ['main' => '<strong>' . $e($main) . '</strong>']) : $th('{main} stays the main name, and the names on the certificate now stay on it. Your order includes {n} extra names: you can add names up to that number.', ['main' => '<strong>' . $e($main) . '</strong>', 'n' => $single])) ?></p>
 <?php else: ?>
             <p><?= $th('{main} stays the main name.', ['main' => '<strong>' . $e($main) . '</strong>']) ?> <?= $single > 0 ? ($single === 1 ? $t('Your order includes 1 extra name: add or remove them here.') : $t('Your order includes {n} extra names: add or remove them here.', ['n' => $single])) : $t('Your order includes no extra names: untick the ones you no longer need.') ?></p>
+<?php endif; ?>
+<?php if ($wild > 0): ?>
+            <p class="sp-help"><?= $wild === 1 ? $t('Your order also includes 1 extra wildcard name. It protects every subdomain of the domain and is always proven with a DNS record.') : $t('Your order also includes {n} extra wildcard names. Each one protects every subdomain of its domain and is always proven with a DNS record.', ['n' => $wild]) ?></p>
 <?php endif; ?>
 <?php if (isset($errors['more'])): ?>
             <p class="sp-error" role="alert"><?= $e($errors['more']) ?></p>

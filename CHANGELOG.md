@@ -2,6 +2,11 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.34.0 – 2026-12-15
+- An order that includes wildcard extra names now offers them: the order form and the Replace page list
+  `*.domain` for each of the account's domains, up to the number the order includes, beside the plain extra
+  names. They are always proven with a DNS record. Before, such names could not be chosen at all.
+
 ## 0.33.0 – 2026-12-15
 - The cPanel pages and the alert e-mails are in the account's cPanel language. French comes with this version
   (as in the earlier plugin); any other language shows English. WHM pages and logs stay English.

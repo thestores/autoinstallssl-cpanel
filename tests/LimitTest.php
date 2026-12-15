@@ -154,4 +154,35 @@ return [
         $one = $page($dir, new FakeTransport([]))->handle('GET', ['page' => 'configure', 'id' => $put($dir, ['single' => 0, 'wildcard' => 0])], []);
         check(!str_contains($one, 'name="www"') && str_contains($one, 'included automatically'), 'single-name: included by the authority');
     },
+    'wildcard extras: the order form offers *.domain when the order includes wildcard extra names' => static function () use ($uapi, $form, $home, $put, $page, $guard): void {
+        $d   = new AccountDomains($uapi());
+        $req = EnrollRequest::fromForm(['more' => ['*.example.tld', 'other.tld']] + $form, $d, ['single' => 1, 'wildcard' => 1]);
+        same(['example.tld', '*.example.tld', 'other.tld'], $req->names(), 'the domain itself and every subdomain of it');
+        same('dns', $req->methodFor('*.example.tld'), 'a wildcard name is proven with a DNS record');
+        same('http', $req->methodFor('other.tld'), 'the others as the customer chose');
+        $e = throws(EnrollInputException::class, static fn () => EnrollRequest::fromForm(['more' => ['*.example.tld', '*.other.tld']] + $form, $d, ['single' => 2, 'wildcard' => 1]));
+        same('Your certificate includes 1 extra wildcard name.', $e->errors['more']);
+        $e = throws(EnrollInputException::class, static fn () => EnrollRequest::fromForm(['more' => ['*.evil.tld']] + $form, $d, ['single' => 0, 'wildcard' => 1]));
+        check(str_contains($e->errors['more'], 'not a domain of this account'), 'only the account\'s own domains');
+
+        $dir  = $home();
+        $html = $page($dir, new FakeTransport([]))->handle('GET', ['page' => 'configure', 'id' => $put($dir, ['single' => 2, 'wildcard' => 1])], []);
+        check(str_contains($html, 'Extra wildcard names (up to 1)') && str_contains($html, 'includes 1 extra wildcard name'), 'the list and its number');
+        check(str_contains($html, 'value="*.example.tld">') && str_contains($html, 'value="*.fourth.tld">'), 'one per domain of the account');
+        check(str_contains($html, 'Extra names (up to 2)'), 'the plain list stays');
+        foreach ([['single' => 2, 'wildcard' => 0], null] as $san) {
+            $no = $page($dir, new FakeTransport([]))->handle('GET', ['page' => 'configure', 'id' => $put($dir, $san)], []);
+            check(!str_contains($no, 'value="*.') && !str_contains($no, 'Extra wildcard names'), 'none offered when the order has none or it is not known');
+        }
+
+        // only wildcard extra names: the domains are not offered as plain extra names, the wildcard list carries the error
+        $id   = $put($dir, ['single' => 0, 'wildcard' => 1]);
+        $only = $page($dir, new FakeTransport([]))->handle('GET', ['page' => 'configure', 'id' => $id], []);
+        check(str_contains($only, 'value="*.other.tld">') && !str_contains($only, 'name="more[]" value="other.tld"'), 'only *.domain choices');
+        $t    = new FakeTransport([new HttpResponse(500, '{}')]);
+        $html = $page($dir, $t)->handle('POST', ['page' => 'configure', 'id' => $id], ['more' => ['*.other.tld', '*.third.tld']] + $form + [FormGuard::FIELD => $guard->token('configure:' . $id)]);
+        same(1, substr_count($html, 'Your certificate includes 1 extra wildcard name.'), 'the reason, once');
+        check(str_contains($html, 'value="*.third.tld" checked') && !str_contains($html, 'name="more[]" value="third.tld"'), 'choices kept, no plain list');
+        same([], $t->sent);
+    },
 ];

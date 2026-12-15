@@ -9,7 +9,9 @@ You need a **certificate token** from your hosting provider. The token says whic
 1. In cPanel open **SSL Certificates** in the *Security* section.
 2. Choose **Add certificate** and paste your token.
 3. Choose the domain the certificate should protect. If your certificate can cover more names, tick the ones you
-   want: the `www.` address, other domains and subdomains of your account.
+   want: the `www.` address, other domains and subdomains of your account. If your order includes wildcard
+   names, *More options* also lists `*.` names (for example `*.example.com`, every subdomain of example.com);
+   they are always proven with a DNS record.
 4. Fill in the contact and send the form.
 
 That is all. The private key is created in your cPanel account, the order is placed, the domain is proven and

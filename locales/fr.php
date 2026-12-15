@@ -7,6 +7,9 @@ declare(strict_types=1);
  * Keep in step with the code: tests/LangTest.php fails on a missing or unused entry; tools/i18n.php fr lists them.
  */
 return [
+    'Extra wildcard names (up to {n})' => 'Noms wildcard supplémentaires (jusqu\'à {n})',
+    'Your order also includes 1 extra wildcard name. It protects every subdomain of the domain and is always proven with a DNS record.' => 'Votre commande comprend aussi 1 nom wildcard supplémentaire. Il protège tous les sous-domaines du domaine et est toujours vérifié par un enregistrement DNS.',
+    'Your order also includes {n} extra wildcard names. Each one protects every subdomain of its domain and is always proven with a DNS record.' => 'Votre commande comprend aussi {n} noms wildcard supplémentaires. Chacun protège tous les sous-domaines de son domaine et est toujours vérifié par un enregistrement DNS.',
     'A wildcard certificate can only be proven with a DNS record.' => 'Un certificat wildcard ne peut être vérifié que par un enregistrement DNS.',
     'A newer certificate was issued for this order somewhere else, with a private key this server does not have. Nothing was changed on your website.' => 'Un certificat plus récent a été émis ailleurs pour cette commande, avec une clé privée que ce serveur ne possède pas. Rien n\'a été modifié sur votre site web.',
     'A replacement was already requested and has not been confirmed yet. It is checked again automatically.' => 'Un remplacement a déjà été demandé et n\'est pas encore confirmé. Il est vérifié à nouveau automatiquement.',
