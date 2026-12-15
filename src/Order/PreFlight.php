@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SslPlugin\Order;
 
+use SslPlugin\I18n\Lang;
 use SslPlugin\Panel\Domains;
 use SslPlugin\Panel\ProofException;
 use SslPlugin\Panel\ProofFiles;
@@ -74,8 +75,8 @@ final class PreFlight
                 $caaSeen[$at . ($wildcard ? '*' : '')] = true;
                 $list       = array_values(array_filter($allowed, static fn (string $d): bool => $d !== ''));
                 $warnings[] = ['name' => $name, 'text' => $list === []
-                    ? 'The CAA record of ' . $at . ' allows no certificate authority to issue certificates, so the order will be refused. Remove that record or add the authority of your certificate to it.'
-                    : 'The CAA record of ' . $at . ' allows only ' . implode(', ', $list) . '. The authority of your certificate is not on that list, so the order will be refused. Add it to the CAA record (for example "sectigo.com" or "digicert.com") or remove the record.'];
+                    ? Lang::t('The CAA record of {domain} allows no certificate authority to issue certificates, so the order will be refused. Remove that record or add the authority of your certificate to it.', ['domain' => $at])
+                    : Lang::t('The CAA record of {domain} allows only {list}. The authority of your certificate is not on that list, so the order will be refused. Add it to the CAA record (for example "sectigo.com" or "digicert.com") or remove the record.', ['domain' => $at, 'list' => implode(', ', $list)])];
             }
 
             if ($request->methodFor($name) !== EnrollRequest::PROOF_FILE) {
@@ -88,23 +89,23 @@ final class PreFlight
             if ($addresses === []) {
                 if ($canSwitch) {
                     $dns[]   = $name;
-                    $notes[] = ['name' => $name, 'text' => $name . ' does not point to any server yet, so it is proven with a DNS record instead of a file.'];
+                    $notes[] = ['name' => $name, 'text' => Lang::t('{name} does not point to any server yet, so it is proven with a DNS record instead of a file.', ['name' => $name])];
                 } else {
-                    $warnings[] = ['name' => $name, 'text' => $name . ' does not point to any server yet. The certificate authority cannot see a validation file on it. Point the domain to this server first, or choose a DNS record as the proof.'];
+                    $warnings[] = ['name' => $name, 'text' => Lang::t('{name} does not point to any server yet. The certificate authority cannot see a validation file on it. Point the domain to this server first, or choose a DNS record as the proof.', ['name' => $name])];
                 }
                 continue;
             }
             if (array_filter($addresses, self::isProxy(...)) !== []) {
-                $notes[] = ['name' => $name, 'text' => $name . ' is served through Cloudflare. Visitors see the certificate Cloudflare shows them; this certificate protects the connection between Cloudflare and this server.'];
+                $notes[] = ['name' => $name, 'text' => Lang::t('{name} is served through Cloudflare. Visitors see the certificate Cloudflare shows them; this certificate protects the connection between Cloudflare and this server.', ['name' => $name])];
             }
 
             $seen = $this->look($name);
             if ($seen === false) {
                 if ($canSwitch) {
                     $dns[]   = $name;
-                    $notes[] = ['name' => $name, 'text' => 'A test file placed on ' . $name . ' could not be seen from outside, so it is proven with a DNS record instead.'];
+                    $notes[] = ['name' => $name, 'text' => Lang::t('A test file placed on {name} could not be seen from outside, so it is proven with a DNS record instead.', ['name' => $name])];
                 } else {
-                    $warnings[] = ['name' => $name, 'text' => 'A test file placed on ' . $name . ' could not be seen from outside. The domain may point to another server, or something in front of the website (a redirect, a firewall, a proxy) hides the file. The certificate authority would not see it either.'];
+                    $warnings[] = ['name' => $name, 'text' => Lang::t('A test file placed on {name} could not be seen from outside. The domain may point to another server, or something in front of the website (a redirect, a firewall, a proxy) hides the file. The certificate authority would not see it either.', ['name' => $name])];
                 }
             }
         }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SslPlugin\Gateway;
 
+use SslPlugin\I18n\Lang;
 use SslPlugin\Support\Redactor;
 use SslPlugin\Support\TraceId;
 use SslPlugin\Version;
@@ -123,8 +124,8 @@ final class Client
 
             throw new GatewayException(
                 $kind === GatewayException::KIND_NO_ANSWER
-                    ? 'The certificate service did not confirm the request. It may still have been carried out, so it will be checked before anything is sent again.'
-                    : 'The certificate service could not be reached. It will be tried again automatically.',
+                    ? Lang::t('The certificate service did not confirm the request. It may still have been carried out, so it will be checked before anything is sent again.')
+                    : Lang::t('The certificate service could not be reached. It will be tried again automatically.'),
                 $kind,
                 0,
                 '',
@@ -142,7 +143,7 @@ final class Client
                 // an order request the service took: it was carried out, only the answer is missing
                 throw $carriesOrder
                     ? self::noAnswer($response->status, '', 'unreadable answer')
-                    : new GatewayException('The certificate service sent an answer that could not be read.', GatewayException::KIND_UNAVAILABLE, $response->status);
+                    : new GatewayException(Lang::t('The certificate service sent an answer that could not be read.'), GatewayException::KIND_UNAVAILABLE, $response->status);
             }
 
             return $decoded;
@@ -164,7 +165,7 @@ final class Client
     private static function noAnswer(int $status, string $code, string $message): GatewayException
     {
         return new GatewayException(
-            'The certificate service did not confirm the request. It may still have been carried out, so it will be checked before anything is sent again.',
+            Lang::t('The certificate service did not confirm the request. It may still have been carried out, so it will be checked before anything is sent again.'),
             GatewayException::KIND_NO_ANSWER,
             $status,
             $code,

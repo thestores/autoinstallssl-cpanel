@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SslPlugin\Order;
 
+use SslPlugin\I18n\Lang;
 use SslPlugin\Gateway\Client;
 use SslPlugin\Gateway\GatewayException;
 use SslPlugin\Gateway\Token;
@@ -133,13 +134,13 @@ final class Reissuer
         $trace  = TraceId::current();
         $record = $this->store->read()->get($recordId);
         if ($record === null) {
-            throw new ReissueException('That certificate is no longer on your list.');
+            throw new ReissueException(Lang::t('That certificate is no longer on your list.'));
         }
         if (($record->operation['name'] ?? '') === self::OPERATION) {
             // never a second request while the first is not accounted for
             $record = $this->settle($recordId) ?? $record;
             if ($record->operation !== null) {
-                throw new ReissueException('A replacement was already requested and has not been confirmed yet. It is checked again automatically.', $trace, true);
+                throw new ReissueException(Lang::t('A replacement was already requested and has not been confirmed yet. It is checked again automatically.'), $trace, true);
             }
             if ($record->stage !== Snapshot::STAGE_ISSUED || ($record->installed !== null && $record->keyId !== (string)($record->installed['key_id'] ?? ''))) {
                 return $record; // the earlier request turned out to be placed
@@ -153,17 +154,17 @@ final class Reissuer
         } catch (GatewayException $e) {
             throw new ReissueException($e->getMessage(), strtoupper($e->kind) . ' · ' . $trace);
         } catch (\UnexpectedValueException $e) {
-            throw new ReissueException('The current state of the order could not be read.', $trace);
+            throw new ReissueException(Lang::t('The current state of the order could not be read.'), $trace);
         }
         if ($before->stage !== Snapshot::STAGE_ISSUED) {
             $this->change($recordId, static fn (Record $r) => Redeemer::apply($r, $before));
             throw new ReissueException($before->reissuePending()
-                ? 'A replacement is already being issued for this order.'
-                : 'This order has no issued certificate to replace.');
+                ? Lang::t('A replacement is already being issued for this order.')
+                : Lang::t('This order has no issued certificate to replace.'));
         }
         $names = $before->names() !== [] ? $before->names() : $record->names;
         if ($names === []) {
-            throw new ReissueException('The names of this certificate are not known, so it cannot be replaced from here.');
+            throw new ReissueException(Lang::t('The names of this certificate are not known, so it cannot be replaced from here.'));
         }
         $names = self::ordered($names, strtolower((string)($record->installed['names'][0] ?? '')), $before->san ?? $record->san);
         $keyType = in_array($record->keyType, KeyTypes::ALL, true) ? $record->keyType : KeyTypes::DEFAULT;
@@ -172,13 +173,13 @@ final class Reissuer
         $wanted  = $extra === null ? $current : array_values(array_diff(array_unique(array_map('strtolower', $extra)), [$names[0]]));
         $changed = $extra !== null && (array_diff($wanted, $current) !== [] || array_diff($current, $wanted) !== []);
         if ($changed && array_diff($current, $wanted) !== [] && self::namesKept($record)) {
-            throw new ReissueException(self::NAMES_KEPT);
+            throw new ReissueException(Lang::t(self::NAMES_KEPT));
         }
         $after   = array_merge([$names[0]], $wanted);
 
         $this->change($recordId, static function (Record $r) use ($trace, $after, $keyType): void {
             if ($r->operation !== null && time() - (int)($r->operation['started_at'] ?? 0) < self::RUNNING_FOR) {
-                throw new ReissueException('This certificate is being worked on right now. Please try again in a few minutes.');
+                throw new ReissueException(Lang::t('This certificate is being worked on right now. Please try again in a few minutes.'));
             }
             $r->begin(self::OPERATION, $trace, ['names' => $after, 'key_type' => $keyType]);
             $r->reissueTriedAt = time();
@@ -193,7 +194,7 @@ final class Reissuer
             });
             $csr = LocalCsr::build($this->keys->keyText($key['id']), $names[0]);
         } catch (PanelException | \InvalidArgumentException $e) {
-            throw $this->fail($recordId, new ReissueException(PanelName::get() . ' could not create the private key for the new certificate. ' . $e->getMessage(), PanelName::tag() . ' · ' . $trace));
+            throw $this->fail($recordId, new ReissueException(Lang::t('{panel} could not create the private key for the new certificate.', ['panel' => PanelName::get()]) . ' ' . $e->getMessage(), PanelName::tag() . ' · ' . $trace));
         }
 
         // 2. the request. The names: what is on the certificate now and the full list afterwards. A name new to
@@ -227,13 +228,13 @@ final class Reissuer
                 if ($settled !== null && $settled->operation === null && $settled->keyId === $key['id']) {
                     return $settled;
                 }
-                throw new ReissueException('The request for a new certificate was sent, but no confirmation came back. It is checked again automatically; nothing is sent twice.', $trace, true);
+                throw new ReissueException(Lang::t('The request for a new certificate was sent, but no confirmation came back. It is checked again automatically; nothing is sent twice.'), $trace, true);
             }
             // a clear "no": nothing was placed. The new key is no longer needed and goes with the next cleanup.
             throw $this->fail($recordId, new ReissueException(
                 // "tried again automatically" (the general text) is not true for a replacement asked for by hand
-                'A new certificate could not be requested. ' . ($e->kind === GatewayException::KIND_UNAVAILABLE
-                    ? 'The certificate service did not accept the request right now; nothing was changed. Please try again later.'
+                Lang::t('A new certificate could not be requested.') . ' ' . ($e->kind === GatewayException::KIND_UNAVAILABLE
+                    ? Lang::t('The certificate service did not accept the request right now; nothing was changed. Please try again later.')
                     : $e->getMessage()),
                 strtoupper($e->kind) . ($e->httpCode ? '-' . $e->httpCode : '') . ' · ' . $trace,
             ));
@@ -398,7 +399,7 @@ final class Reissuer
         return $this->store->update(static function (StoreData $data) use ($recordId, $change): Record {
             $record = $data->get($recordId);
             if ($record === null) {
-                throw new ReissueException('That certificate is no longer on your list.');
+                throw new ReissueException(Lang::t('That certificate is no longer on your list.'));
             }
             $change($record);
             $data->put($record);

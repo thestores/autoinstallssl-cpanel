@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace SslPlugin\View;
 
+use SslPlugin\I18n\Lang;
+
 /**
  * The account's activity log in words for the customer: what was done for which certificate, with the result.
  * Repeated routine checks of the same certificate in a row become one line ("12 times"), so the regular
@@ -11,18 +13,6 @@ namespace SslPlugin\View;
  */
 final class Activity
 {
-    /** method + path after the token => words */
-    private const CALLS = [
-        'GET '                       => 'Checked the order',
-        'PUT '                       => 'Placed the order',
-        'POST '                      => 'Asked for a replacement certificate',
-        'GET /files'                 => 'Fetched the certificate',
-        'PATCH /validation/change'   => 'Changed how a name is proved',
-        'POST /validation/recheck'   => 'Asked to check the proof again',
-        'POST /validation/resend'    => 'Sent the approval e-mail again',
-    ];
-
-    public const RESULT = ['info' => 'Done', 'warning' => 'Refused', 'error' => 'Problem'];
     public const TONE   = ['info' => 'success', 'warning' => 'warning', 'error' => 'danger'];
 
     /**
@@ -49,7 +39,7 @@ final class Activity
                 'first'  => (int)($entry['t'] ?? 0),
                 'times'  => 1,
                 'level'  => $level,
-                'result' => self::RESULT[$level],
+                'result' => self::result($level),
                 'tone'   => self::TONE[$level],
                 'what'   => $what,
                 'id'     => (string)($cert['id'] ?? ''),
@@ -87,9 +77,33 @@ final class Activity
         }
         $parts = explode(' ', (string)($entry['what'] ?? ''), 2);
         if (count($parts) === 2 && preg_match('~/tls/([^/]+)(/.*)?$~', $parts[1], $m)) {
-            return [self::CALLS[$parts[0] . ' ' . ($m[2] ?? '')] ?? 'Contacted the certificate service', $m[1]];
+            return [self::call($parts[0] . ' ' . ($m[2] ?? '')), $m[1]];
         }
 
-        return ['Contacted the certificate service', ''];
+        return [Lang::t('Contacted the certificate service'), ''];
+    }
+
+    /** What a Gateway call did, in the customer's language */
+    public static function call(string $key): string
+    {
+        return match ($key) {
+            'GET '                     => Lang::t('Checked the order'),
+            'PUT '                     => Lang::t('Placed the order'),
+            'POST '                    => Lang::t('Asked for a replacement certificate'),
+            'GET /files'               => Lang::t('Fetched the certificate'),
+            'PATCH /validation/change' => Lang::t('Changed how a name is proved'),
+            'POST /validation/recheck' => Lang::t('Asked to check the proof again'),
+            'POST /validation/resend'  => Lang::t('Sent the approval e-mail again'),
+            default                    => Lang::t('Contacted the certificate service'),
+        };
+    }
+
+    public static function result(string $level): string
+    {
+        return match ($level) {
+            'warning' => Lang::t('Refused'),
+            'error'   => Lang::t('Problem'),
+            default   => Lang::t('Done'),
+        };
     }
 }

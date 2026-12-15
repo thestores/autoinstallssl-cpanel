@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SslPlugin\Order;
 
+use SslPlugin\I18n\Lang;
 use SslPlugin\Gateway\Client;
 use SslPlugin\Gateway\GatewayException;
 use SslPlugin\Gateway\Token;
@@ -41,15 +42,15 @@ final class Downloads
     public function file(Record $record, string $format, string $password = ''): array
     {
         if (!in_array($format, self::FORMATS, true)) {
-            throw new DownloadException('That file is not on offer.');
+            throw new DownloadException(Lang::t('That file is not on offer.'));
         }
         if ($record->installed === null && ($record->stage !== Snapshot::STAGE_ISSUED || $this->client === null)) {
-            throw new DownloadException('This certificate is not issued yet, so there is nothing to download.');
+            throw new DownloadException(Lang::t('This certificate is not issued yet, so there is nothing to download.'));
         }
         if ($format === 'pfx') {
             $length = strlen($password);
             if ($length < self::PASSWORD_MIN || $length > self::PASSWORD_MAX || preg_match('/[\x00-\x1f\x7f]/', $password)) {
-                throw new DownloadException('Please choose a password of at least ' . self::PASSWORD_MIN . ' characters for the PFX file. You need it again when you import the file.');
+                throw new DownloadException(Lang::t('Please choose a password of at least {n} characters for the PFX file. You need it again when you import the file.', ['n' => self::PASSWORD_MIN]));
             }
         }
 
@@ -73,7 +74,7 @@ final class Downloads
 
             case 'chain':
                 if ($pair['chain'] === '') {
-                    throw new DownloadException(PanelName::get() . ' has no intermediate certificates for this website.');
+                    throw new DownloadException(Lang::t('{panel} has no intermediate certificates for this website.', ['panel' => PanelName::get()]));
                 }
 
                 return ['name' => $base . '.ca-bundle', 'type' => 'application/octet-stream', 'body' => $pair['chain'] . "\n"];
@@ -94,7 +95,7 @@ final class Downloads
         }
         $pfx = '';
         if (!@openssl_pkcs12_export($pair['certificate'], $pfx, $key, $password, $options) || $pfx === '') {
-            throw new DownloadException('The PFX file could not be built on this server.');
+            throw new DownloadException(Lang::t('The PFX file could not be built on this server.'));
         }
 
         return ['name' => $base . '.pfx', 'type' => 'application/x-pkcs12', 'body' => $pfx];
@@ -126,15 +127,15 @@ final class Downloads
     private function issued(Record $record): array
     {
         if ($this->client === null || $record->stage !== Snapshot::STAGE_ISSUED || $record->token === '') {
-            throw new DownloadException('Your website does not use this certificate at the moment, so it cannot be downloaded here. If it was just replaced, open this page again in a few minutes.');
+            throw new DownloadException(Lang::t('Your website does not use this certificate at the moment, so it cannot be downloaded here. If it was just replaced, open this page again in a few minutes.'));
         }
         try {
             $answer = $this->client->files(Token::parse($record->token));
             $bundle = CertBundle::publicFiles((array)($answer['files'] ?? []));
         } catch (GatewayException $e) {
-            throw new DownloadException('The certificate could not be fetched from the certificate service. ' . $e->getMessage());
+            throw new DownloadException(Lang::t('The certificate could not be fetched from the certificate service.') . ' ' . $e->getMessage());
         } catch (InstallException $e) {
-            throw new DownloadException('The certificate files from the certificate service could not be read.');
+            throw new DownloadException(Lang::t('The certificate files from the certificate service could not be read.'));
         }
 
         return ['fingerprint' => $bundle->fingerprint, 'certificate' => $bundle->certificate, 'key' => '', 'chain' => $bundle->chain];
@@ -156,7 +157,7 @@ final class Downloads
             }
         }
         if ($key === '' || !@openssl_x509_check_private_key($pair['certificate'], $key)) {
-            throw new DownloadException('The private key of this certificate is not in ' . PanelName::get() . ', so this file cannot be made.');
+            throw new DownloadException(Lang::t('The private key of this certificate is not in {panel}, so this file cannot be made.', ['panel' => PanelName::get()]));
         }
 
         return $key;

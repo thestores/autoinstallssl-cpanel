@@ -20,7 +20,7 @@ final class UapiLive implements Uapi
         try {
             $answer = $this->cpanel->uapi($module, $function, array_map(static fn ($v): string => is_bool($v) ? (string)(int)$v : (string)$v, $arguments));
         } catch (\Throwable $e) {
-            throw new UapiException($call, [], 'cPanel could not complete ' . $call . '.');
+            throw new UapiException($call, [], \SslPlugin\I18n\Lang::t('cPanel could not complete {call}.', ['call' => $call]));
         }
 
         return UapiException::unwrap($call, is_array($answer) ? ($answer['cpanelresult']['result'] ?? null) : null);

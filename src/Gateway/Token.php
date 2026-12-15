@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SslPlugin\Gateway;
 
+use SslPlugin\I18n\Lang;
 use SslPlugin\Support\Redactor;
 
 /**
@@ -39,7 +40,7 @@ final class Token
             }
         }
 
-        throw new InvalidTokenException('This does not look like a certificate token. Please copy the whole code and try again.');
+        throw new InvalidTokenException(Lang::t('This does not look like a certificate token. Please copy the whole code and try again.'));
     }
 
     public function value(): string

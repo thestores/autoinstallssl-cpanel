@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace SslPlugin\Cpanel;
 
+use SslPlugin\I18n\Lang;
+
 /**
  * Private keys and certificate requests, made and kept by cPanel itself (SSL/TLS > Private Keys).
  *
@@ -34,7 +36,7 @@ final class KeyService implements \SslPlugin\Panel\Keys
         ]);
         $id = is_array($data) ? (string)($data['id'] ?? '') : '';
         if ($id === '') {
-            throw new UapiException('SSL::generate_key', [], 'cPanel created no private key.');
+            throw new UapiException('SSL::generate_key', [], Lang::t('cPanel created no private key.'));
         }
 
         return ['id' => $id, 'type' => $type, 'created' => (int)($data['created'] ?? time())];
@@ -56,7 +58,7 @@ final class KeyService implements \SslPlugin\Panel\Keys
         $id   = is_array($data) ? (string)($data['id'] ?? '') : '';
         $text = is_array($data) ? trim((string)($data['text'] ?? '')) : '';
         if ($id === '' || !str_contains($text, 'BEGIN CERTIFICATE REQUEST')) {
-            throw new UapiException('SSL::generate_csr', [], 'cPanel created no certificate request.');
+            throw new UapiException('SSL::generate_csr', [], Lang::t('cPanel created no certificate request.'));
         }
 
         return ['id' => $id, 'text' => $text, 'names' => $names];
@@ -68,7 +70,7 @@ final class KeyService implements \SslPlugin\Panel\Keys
         $data = $this->uapi->call('SSL', 'show_key', ['id' => $keyId]);
         $text = is_array($data) ? trim((string)($data['key'] ?? '')) : '';
         if (!str_contains($text, 'PRIVATE KEY')) {
-            throw new UapiException('SSL::show_key', [], 'cPanel no longer has the private key of this certificate.');
+            throw new UapiException('SSL::show_key', [], Lang::t('cPanel no longer has the private key of this certificate.'));
         }
 
         return $text;

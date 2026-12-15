@@ -85,6 +85,8 @@ your account. What needs you is still shown at the top of the certificates page.
 
 ## Good to know
 
+- The pages and alert e-mails are in the language you chose in cPanel (*Preferences → Change Language*), when
+  the plugin has it: English and French for now. Other languages show in English.
 - The certificate is replaced by itself before it ends, as long as the order behind it runs.
 - If you install another certificate on the website yourself, it is left alone.
 - AutoSSL, cPanel's free certificates, leaves the certificate alone while it is valid.

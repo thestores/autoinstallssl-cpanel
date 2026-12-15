@@ -9,7 +9,7 @@
 ?>
 <div class="sp-head">
     <div>
-        <h1 class="sp-title">Certificates</h1>
+        <h1 class="sp-title"><?= $t('Certificates') ?></h1>
     </div>
 </div>
-<?= $this->part('notice', ['tone' => 'danger', 'title' => $title, 'text' => $text . ' Please contact your hosting provider and quote the code below.', 'code' => $code]) ?>
+<?= $this->part('notice', ['tone' => 'danger', 'title' => $title, 'text' => $text . ' ' . $tr('Please contact your hosting provider and quote the code below.'), 'code' => $code]) ?>

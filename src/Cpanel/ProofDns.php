@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace SslPlugin\Cpanel;
 
+use SslPlugin\I18n\Lang;
+
 /**
  * The validation record in the domain's DNS zone, when that zone is kept on this server.
  * Uses cPanel's own zone editor calls, so the account can only ever touch its own zones.
@@ -98,10 +100,10 @@ final class ProofDns implements \SslPlugin\Panel\ProofZones
         }
         $label = '/^(?:\*\.)?(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)*[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9])?$/';
         if (!in_array($type, self::TYPES, true) || $zone === '' || !preg_match($label, $host) || ($host !== $zone && !str_ends_with($host, '.' . $zone))) {
-            throw new ProofException('The certificate authority gave a DNS record the plugin does not accept.');
+            throw new ProofException(Lang::t('The certificate authority gave a DNS record the plugin does not accept.'));
         }
         if ($value === '' || strlen($value) > 255 || preg_match('/[\x00-\x1f\x7f"\\\\]/', $value) || ($type === 'CNAME' && !preg_match($label, $value))) {
-            throw new ProofException('The certificate authority gave a DNS record value the plugin does not accept.');
+            throw new ProofException(Lang::t('The certificate authority gave a DNS record value the plugin does not accept.'));
         }
 
         return [$zone, $host, $type, $value];

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SslPlugin\Order;
 
+use SslPlugin\I18n\Lang;
 use SslPlugin\Gateway\Client;
 use SslPlugin\Gateway\GatewayException;
 use SslPlugin\Gateway\Token;
@@ -76,10 +77,10 @@ final class Installer
         $trace  = TraceId::current();
         $record = $this->change($recordId, static function (Record $r) use ($trace): void {
             if ($r->stage !== Snapshot::STAGE_ISSUED) {
-                throw new InstallException('This certificate is not issued yet.');
+                throw new InstallException(Lang::t('This certificate is not issued yet.'));
             }
             if (self::running($r)) {
-                throw new InstallException('This certificate is being installed right now. Please reload the page in a minute.');
+                throw new InstallException(Lang::t('This certificate is being installed right now. Please reload the page in a minute.'));
             }
             $r->begin(self::OPERATION, $trace);
             $r->installTriedAt = time();
@@ -141,7 +142,7 @@ final class Installer
         $done   = array_keys(array_filter($results, static fn (string $why): bool => $why === ''));
         $failed = array_filter($results, static fn (string $why): bool => $why !== '');
         if ($done === []) {
-            throw $this->fail($recordId, new InstallException('The certificate could not be installed. ' . reset($failed), 'INSTALL · ' . $trace));
+            throw $this->fail($recordId, new InstallException(Lang::t('The certificate could not be installed.') . ' ' . reset($failed), 'INSTALL · ' . $trace));
         }
 
         $record = $this->change($recordId, static function (Record $r) use ($bundle, $done, $failed, $keyId, $away): void {
@@ -167,7 +168,7 @@ final class Installer
                 'key_id'       => $r->keyId,
                 'installed_at' => $since > 0 ? $since : time(), // a daily look at the same certificate is not a new install
             ];
-            $r->lastError = $failed === [] ? '' : 'Installed, but not on every website: ' . implode('; ', array_map(static fn (string $s, string $why): string => $s . ' (' . $why . ')', array_keys($failed), $failed));
+            $r->lastError = $failed === [] ? '' : Lang::t('Installed, but not on every website:') . ' ' . implode('; ', array_map(static fn (string $s, string $why): string => $s . ' (' . $why . ')', array_keys($failed), $failed));
             $r->finish();
         });
 
@@ -192,7 +193,7 @@ final class Installer
         try {
             $answer = $this->client->files(Token::parse($record->token));
         } catch (GatewayException $e) {
-            throw new InstallException('The certificate could not be downloaded. ' . $e->getMessage(), strtoupper($e->kind) . ($e->httpCode ? '-' . $e->httpCode : '') . ' · ' . TraceId::current());
+            throw new InstallException(Lang::t('The certificate could not be downloaded.') . ' ' . $e->getMessage(), strtoupper($e->kind) . ($e->httpCode ? '-' . $e->httpCode : '') . ' · ' . TraceId::current());
         }
         $files = (array)($answer['files'] ?? []);
 
@@ -211,7 +212,7 @@ final class Installer
         }
         $certificates = CertBundle::certificates($files);
         if ($certificates === []) {
-            throw new InstallException('The certificate files could not be read.');
+            throw new InstallException(Lang::t('The certificate files could not be read.'));
         }
         $found = $this->keys->findKeyFor($certificates);
         if ($found === null) {
@@ -222,7 +223,7 @@ final class Installer
                 $this->change($record->id, static function (Record $r): void {
                     $r->foreign = null;
                 });
-                throw new InstallException('The website of this certificate is not part of this account, so the certificate is not installed here. It is installed by itself once the website is here again.');
+                throw new InstallException(Lang::t('The website of this certificate is not part of this account, so the certificate is not installed here. It is installed by itself once the website is here again.'));
             }
 
             return [null, '', ''];
@@ -269,7 +270,7 @@ final class Installer
     private function foreign(string $recordId): InstallException
     {
         $e = new InstallException(
-            'A newer certificate was issued for this order somewhere else, with a private key this server does not have. Nothing was changed on your website.',
+            Lang::t('A newer certificate was issued for this order somewhere else, with a private key this server does not have. Nothing was changed on your website.'),
             CertBundle::OTHER_KEY,
         );
         $this->change($recordId, static function (Record $r) use ($e): void {
@@ -314,7 +315,7 @@ final class Installer
             $sites[] = $site;
         }
         if ($sites === []) {
-            throw new InstallException('None of the names on this certificate is a website of this account.');
+            throw new InstallException(Lang::t('None of the names on this certificate is a website of this account.'));
         }
 
         // A wildcard also covers the account's websites one level below it (shop.example.com for *.example.com).
@@ -362,7 +363,9 @@ final class Installer
         // cPanel said yes, but the site does not serve it: go back to what worked
         $back = $previous !== null && $this->sites->restore($site, $previous);
 
-        return PanelName::get() . ' accepted the certificate but the website does not use it' . ($back ? '; the previous certificate was put back.' : '.');
+        return $back
+            ? Lang::t('{panel} accepted the certificate but the website does not use it; the previous certificate was put back.', ['panel' => PanelName::get()])
+            : Lang::t('{panel} accepted the certificate but the website does not use it.', ['panel' => PanelName::get()]);
     }
 
     /**
@@ -516,7 +519,7 @@ final class Installer
         return $this->store->update(static function (StoreData $data) use ($recordId, $change): Record {
             $record = $data->get($recordId);
             if ($record === null) {
-                throw new InstallException('That certificate is no longer on your list.');
+                throw new InstallException(Lang::t('That certificate is no longer on your list.'));
             }
             $change($record);
             $data->put($record);

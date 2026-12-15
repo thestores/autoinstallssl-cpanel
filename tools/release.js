@@ -4,7 +4,7 @@
 //   node tools/release.js X.Y.Z [--rev <commit or tag>] [--key primary | --key-file <pem>]
 //
 // The package is made by git from a commit (default: tag vX.Y.Z, else HEAD), never from the working folder, so
-// it holds exactly what is in the repository: src, bin, templates, pages, packaging and VERSION.
+// it holds exactly what is in the repository: src, bin, templates, locales, pages, packaging and VERSION.
 // VERSION in that commit must say X.Y.Z, and CHANGELOG.md must have a "## X.Y.Z" entry (it becomes the notes).
 //
 // Output in dist/X.Y.Z/:
@@ -25,7 +25,7 @@ const { execFileSync } = require('child_process');
 const { readPrivate } = require('./sign.js');
 
 const PRODUCT = 'sslplugin-cpanel';
-const PARTS = ['src', 'bin', 'templates', 'pages', 'packaging', 'VERSION'];
+const PARTS = ['src', 'bin', 'templates', 'locales', 'pages', 'packaging', 'VERSION'];
 const root = path.resolve(__dirname, '..');
 const fail = (text) => { console.error('ERROR: ' + text); process.exit(1); };
 const option = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : null; };

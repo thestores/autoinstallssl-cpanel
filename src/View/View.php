@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace SslPlugin\View;
 
+use SslPlugin\I18n\Lang;
+
 /**
  * Renders the plain PHP templates in templates/. Inside a template:
  *   $e($text)              escaped text, the only way text is printed
+ *   $t(text, values)          a text in the customer's language (CP-24), escaped; $th the same with HTML values;
+ *                          $tr unescaped, for values handed to a part (which escapes them)
  *   $this->part('name', [...])   another template
  * Templates get data, never services: nothing in them talks to the Gateway, cPanel or the store.
  */
@@ -36,6 +40,10 @@ final class View
         return (function (string $__file, array $__data): string {
             extract($__data, EXTR_SKIP);
             $e = static fn (mixed $text): string => View::e($text);
+            // $t: a text in the customer's language, escaped; $th: the same with values that are already HTML
+            $t  = static fn (string $text, array $values = []): string => View::e(Lang::t($text, $values));
+            $tr = static fn (string $text, array $values = []): string => Lang::t($text, $values); // raw: for parts, which escape
+            $th = static fn (string $text, array $values = []): string => strtr(View::e(Lang::t($text)), array_combine(array_map(static fn ($k): string => '{' . $k . '}', array_keys($values)), array_map('strval', array_values($values))) ?: []);
             ob_start();
             try {
                 require $__file;
@@ -60,8 +68,10 @@ final class View
     {
         return match (true) {
             $months <= 0       => '',
-            $months % 12 === 0 => ($months / 12) . ($months === 12 ? ' year' : ' years'),
-            default            => $months . ($months === 1 ? ' month' : ' months'),
+            $months === 12     => Lang::t('{n} year', ['n' => 1]),
+            $months % 12 === 0 => Lang::t('{n} years', ['n' => $months / 12]),
+            $months === 1      => Lang::t('{n} month', ['n' => 1]),
+            default            => Lang::t('{n} months', ['n' => $months]),
         };
     }
 
@@ -72,6 +82,12 @@ final class View
         }
         $stamp = is_int($time) ? $time : strtotime($time);
 
-        return $stamp ? gmdate('j M Y', $stamp) : '';
+        return $stamp ? gmdate('j', $stamp) . ' ' . Lang::month((int)gmdate('n', $stamp)) . ' ' . gmdate('Y', $stamp) : '';
+    }
+
+    /** Date and time to the minute, in UTC: "15 Dec 2026, 06:02 UTC" */
+    public static function stamp(int $time): string
+    {
+        return $time > 0 ? self::date($time) . ', ' . gmdate('H:i', $time) . ' UTC' : '';
     }
 }

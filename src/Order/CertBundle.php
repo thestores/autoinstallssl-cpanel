@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace SslPlugin\Order;
 
+use SslPlugin\I18n\Lang;
+
 /**
  * An issued certificate as it is installed: the certificate for our key, and the chain that leads to its issuer.
  * Built from whatever files the Gateway hands over, in whatever order and naming.
@@ -84,7 +86,7 @@ final class CertBundle
             }
         }
         if ($all === []) {
-            throw new InstallException('The certificate files could not be read.');
+            throw new InstallException(Lang::t('The certificate files could not be read.'));
         }
 
         $leaf = null;
@@ -99,9 +101,9 @@ final class CertBundle
         }
         if ($leaf === null) {
             if ($keyPem === null) {
-                throw new InstallException('The certificate files could not be read.');
+                throw new InstallException(Lang::t('The certificate files could not be read.'));
             }
-            throw new InstallException('The certificate was issued for another private key than the one kept in ' . \SslPlugin\Panel\PanelName::get() . ', so it cannot be installed here.', self::OTHER_KEY);
+            throw new InstallException(Lang::t('The certificate was issued for another private key than the one kept in {panel}, so it cannot be installed here.', ['panel' => \SslPlugin\Panel\PanelName::get()]), self::OTHER_KEY);
         }
 
         // the chain, walking from the certificate to its issuer and on; anything left over goes last

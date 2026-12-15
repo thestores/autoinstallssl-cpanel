@@ -7,6 +7,7 @@ namespace SslPlugin\Web;
 use SslPlugin\Config;
 use SslPlugin\Gateway\Client;
 use SslPlugin\Gateway\GatewayException;
+use SslPlugin\I18n\Lang;
 use SslPlugin\Gateway\InvalidTokenException;
 use SslPlugin\Gateway\Token;
 use SslPlugin\Order\EnrollException;
@@ -101,7 +102,7 @@ final class App
             }
             // a file with a private key in it is only ever the answer to our own form, never to a link
             if (!$this->guard->accepts('download:' . $id, $method, $post)) {
-                $this->downloadProblem = ['title' => 'Nothing was downloaded', 'text' => 'The page was open for too long. Please try again.', 'tone' => 'warning'];
+                $this->downloadProblem = ['title' => Lang::t('Nothing was downloaded'), 'text' => Lang::t('The page was open for too long. Please try again.'), 'tone' => 'warning'];
 
                 return null;
             }
@@ -112,9 +113,9 @@ final class App
                 is_string($post['password'] ?? null) ? $post['password'] : '',
             );
         } catch (DownloadException $e) {
-            $this->downloadProblem = ['title' => 'The file could not be made', 'text' => $e->getMessage(), 'tone' => 'danger'];
+            $this->downloadProblem = ['title' => Lang::t('The file could not be made'), 'text' => $e->getMessage(), 'tone' => 'danger'];
         } catch (PanelException | StoreException $e) {
-            $this->downloadProblem = ['title' => 'The file could not be made', 'text' => PanelName::get() . ' did not answer. Please try again in a moment.', 'tone' => 'danger'];
+            $this->downloadProblem = ['title' => Lang::t('The file could not be made'), 'text' => Lang::t('{panel} did not answer. Please try again in a moment.', ['panel' => PanelName::get()]), 'tone' => 'danger'];
         }
 
         return null;
@@ -132,11 +133,11 @@ final class App
             if ($this->store->isFromAnotherServer($this->store->read())) {
                 if (strtoupper($method) === 'POST' && ($post['do'] ?? '') === 'claim') {
                     if (!$this->guard->accepts('claim', $method, $post)) {
-                        return $this->list(['title' => 'Nothing was changed', 'text' => 'The page was open for too long. Please try again.', 'tone' => 'warning']);
+                        return $this->list(['title' => Lang::t('Nothing was changed'), 'text' => Lang::t('The page was open for too long. Please try again.'), 'tone' => 'warning']);
                     }
                     $this->store->claim();
 
-                    return $this->list(['title' => 'Your certificates are now managed on this server', 'text' => 'Each one is checked in the next few minutes: whether its private key came along and whether your website uses it.', 'tone' => 'success']);
+                    return $this->list(['title' => Lang::t('Your certificates are now managed on this server'), 'text' => Lang::t('Each one is checked in the next few minutes: whether its private key came along and whether your website uses it.'), 'tone' => 'success']);
                 }
 
                 return $this->list();
@@ -155,9 +156,9 @@ final class App
                 default => $this->list(),
             };
         } catch (PanelException $e) {
-            return $this->view->render('cpanel/problem', ['title' => PanelName::get() . ' did not answer', 'text' => $e->getMessage(), 'code' => PanelName::tag() . ' · ' . TraceId::current()]);
+            return $this->view->render('cpanel/problem', ['title' => Lang::t('{panel} did not answer', ['panel' => PanelName::get()]), 'text' => $e->getMessage(), 'code' => PanelName::tag() . ' · ' . TraceId::current()]);
         } catch (StoreException $e) {
-            return $this->view->render('cpanel/problem', ['title' => 'Your certificate data could not be opened', 'text' => $e->getMessage(), 'code' => 'STORE-' . $e->getCode()]);
+            return $this->view->render('cpanel/problem', ['title' => Lang::t('Your certificate data could not be opened'), 'text' => $e->getMessage(), 'code' => 'STORE-' . $e->getCode()]);
         }
     }
 
@@ -169,12 +170,12 @@ final class App
         foreach ($data->all() as $record) {
             $level  = Renewal::renewable($record) ? Renewal::level($record) : '';
             $rows[] = [
-                'ends'    => $level !== '' ? ($level === Renewal::LEVEL_ENDED ? 'Order ended ' : 'Order ends ') . View::date($record->orderEndsAt) : '',
+                'ends'    => $level !== '' ? ($level === Renewal::LEVEL_ENDED ? Lang::t('Order ended {date}', ['date' => View::date($record->orderEndsAt)]) : Lang::t('Order ends {date}', ['date' => View::date($record->orderEndsAt)])) : '',
                 'id'      => $record->id,
                 'name'    => $record->names[0] ?? '',
                 'more'    => max(0, count($record->names) - 1),
                 'status'  => Status::of($record, Renewal::successor($data, $record) !== null),
-                'problem' => Renewal::retired($record) ? '' : $record->lastError,
+                'problem' => Renewal::retired($record) ? '' : Lang::t($record->lastError),
                 'expires' => View::date($record->installed['not_after'] ?? null),
                 'added'   => View::date($record->createdAt),
             ];
@@ -221,12 +222,12 @@ final class App
         $flash   = null;
         if (strtoupper($method) === 'POST' && $this->config->alertsOn()) {
             if (!$this->guard->accepts('alerts', $method, $post)) {
-                $flash = ['title' => 'Nothing was changed', 'text' => 'The page was open for too long. Please try again.', 'tone' => 'warning'];
+                $flash = ['title' => Lang::t('Nothing was changed'), 'text' => Lang::t('The page was open for too long. Please try again.'), 'tone' => 'warning'];
             } else {
                 $values = ['on' => ($post['on'] ?? '') === '1', 'to' => trim(is_string($post['to'] ?? null) ? $post['to'] : '')];
                 $to     = $values['to'] === '' ? '' : \SslPlugin\Alert\SendmailMailer::address($values['to']);
                 if ($values['to'] !== '' && $to === '') {
-                    $error = 'This does not look like an e-mail address.';
+                    $error = Lang::t('This does not look like an e-mail address.');
                 } else {
                     $this->store->update(static function (StoreData $data) use ($values, $to): void {
                         $data->mailsOff = !$values['on'];
@@ -234,9 +235,9 @@ final class App
                     });
                     $values['to'] = $to;
                     $flash = match (true) {
-                        $values['on'] && $to === '' && $contact === '' => ['title' => 'Saved, but no address yet', 'text' => 'Your account has no contact address in ' . PanelName::get() . ', so no alert e-mails can be sent. Enter an address here or set your contact address.', 'tone' => 'warning'],
-                        $values['on'] => ['title' => 'Saved', 'text' => 'Alert e-mails go to ' . ($to !== '' ? $to : $contact) . '.', 'tone' => 'success'],
-                        default => ['title' => 'Saved', 'text' => 'You get no alert e-mails for this account. Anything that needs you is still shown at the top of the certificates page.', 'tone' => 'success'],
+                        $values['on'] && $to === '' && $contact === '' => ['title' => Lang::t('Saved, but no address yet'), 'text' => Lang::t('Your account has no contact address in {panel}, so no alert e-mails can be sent. Enter an address here or set your contact address.', ['panel' => PanelName::get()]), 'tone' => 'warning'],
+                        $values['on'] => ['title' => Lang::t('Saved'), 'text' => Lang::t('Alert e-mails go to {address}.', ['address' => $to !== '' ? $to : $contact]), 'tone' => 'success'],
+                        default => ['title' => Lang::t('Saved'), 'text' => Lang::t('You get no alert e-mails for this account. Anything that needs you is still shown at the top of the certificates page.'), 'tone' => 'success'],
                     };
                 }
             }
@@ -286,7 +287,7 @@ final class App
         $state['pasted'] = mb_substr($pasted, 0, 200);
 
         if (!$this->guard->accepts('add', $method, $post)) {
-            $state['error'] = ['title' => 'This page was open for too long', 'text' => 'Please check the token again.', 'code' => ''];
+            $state['error'] = ['title' => Lang::t('This page was open for too long'), 'text' => Lang::t('Please check the token again.'), 'code' => ''];
 
             return $this->view->render('cpanel/add', $state);
         }
@@ -302,16 +303,16 @@ final class App
             }
         } catch (InvalidTokenException $e) {
             $state['error'] = [
-                'title' => 'We couldn\'t recognise this token',
-                'text'  => 'Most often a few characters are missing at the start or end. Copy it again from the e-mail or the order page of your hosting provider.',
+                'title' => Lang::t('We couldn\'t recognise this token'),
+                'text'  => Lang::t('Most often a few characters are missing at the start or end. Copy it again from the e-mail or the order page of your hosting provider.'),
                 'code'  => 'TOKEN_FORMAT',
             ];
         } catch (RedeemException $e) {
-            $state['error'] = ['title' => 'This token can no longer be used', 'text' => $e->getMessage(), 'code' => 'ORDER_ENDED'];
+            $state['error'] = ['title' => Lang::t('This token can no longer be used'), 'text' => $e->getMessage(), 'code' => 'ORDER_ENDED'];
         } catch (GatewayException $e) {
             $state['error'] = [
-                'title' => $e->kind === GatewayException::KIND_TOKEN ? 'We couldn\'t recognise this token' : 'The token could not be checked right now',
-                'text'  => $e->getMessage() . ($e->isTemporary() ? ' Nothing was changed; please try again in a few minutes.' : ''),
+                'title' => $e->kind === GatewayException::KIND_TOKEN ? Lang::t('We couldn\'t recognise this token') : Lang::t('The token could not be checked right now'),
+                'text'  => $e->getMessage() . ($e->isTemporary() ? ' ' . Lang::t('Nothing was changed; please try again in a few minutes.') : ''),
                 'code'  => strtoupper($e->kind) . ($e->httpCode ? '-' . $e->httpCode : '') . ' · ' . TraceId::current(),
             ];
         }
@@ -324,7 +325,7 @@ final class App
     {
         $record = preg_match('/^[0-9a-f]{16}$/', $id) ? $this->store->read()->get($id) : null;
         if ($record === null) {
-            return $this->list(['title' => 'That certificate is not on your list', 'text' => 'It may have been removed.', 'tone' => 'warning']);
+            return $this->list(['title' => Lang::t('That certificate is not on your list'), 'text' => Lang::t('It may have been removed.'), 'tone' => 'warning']);
         }
         if ($record->stage !== Snapshot::STAGE_NEW || ($record->operation['name'] ?? '') === Enroller::OPERATION) {
             return $this->show('GET', $id, []);
@@ -362,7 +363,7 @@ final class App
         $state['values']['more'] = array_values(array_filter((array)($post['more'] ?? []), 'is_string'));
 
         if (!$this->guard->accepts('configure:' . $id, $method, $post)) {
-            $state['error'] = ['title' => 'This page was open for too long', 'text' => 'Nothing was sent. Please check the form and send it again.', 'code' => ''];
+            $state['error'] = ['title' => Lang::t('This page was open for too long'), 'text' => Lang::t('Nothing was sent. Please check the form and send it again.'), 'code' => ''];
 
             return $this->view->render('cpanel/configure', $state);
         }
@@ -386,21 +387,21 @@ final class App
             Renewal::linkByName($this->store, $id);
         } catch (EnrollInputException $e) {
             $state['errors'] = $e->errors;
-            $state['error']  = ['title' => 'Please check the marked fields', 'text' => '', 'code' => ''];
+            $state['error']  = ['title' => Lang::t('Please check the marked fields'), 'text' => '', 'code' => ''];
 
             return $this->view->render('cpanel/configure', $state);
         } catch (EnrollException $e) {
             if ($e->unconfirmed) {
-                return $this->show('GET', $id, [], ['title' => 'We are not sure the order was placed', 'text' => $e->getMessage(), 'tone' => 'warning', 'code' => $e->reference]);
+                return $this->show('GET', $id, [], ['title' => Lang::t('We are not sure the order was placed'), 'text' => $e->getMessage(), 'tone' => 'warning', 'code' => $e->reference]);
             }
-            $state['error'] = ['title' => 'The order could not be placed', 'text' => $e->getMessage(), 'code' => $e->reference];
+            $state['error'] = ['title' => Lang::t('The order could not be placed'), 'text' => $e->getMessage(), 'code' => $e->reference];
 
             return $this->view->render('cpanel/configure', $state);
         }
 
         $told = implode(' ', array_map(static fn (array $n): string => $n['text'], $notes));
 
-        return $this->show('GET', $id, [], ['title' => 'Order placed', 'text' => trim('The certificate authority now checks that the domain is yours. ' . $told), 'tone' => 'success']);
+        return $this->show('GET', $id, [], ['title' => Lang::t('Order placed'), 'text' => trim(Lang::t('The certificate authority now checks that the domain is yours.') . ' ' . $told), 'tone' => 'success']);
     }
 
     /**
@@ -413,10 +414,10 @@ final class App
     {
         $record = preg_match('/^[0-9a-f]{16}$/', $id) ? $this->store->read()->get($id) : null;
         if ($record === null) {
-            return $this->list(['title' => 'That certificate is not on your list', 'text' => 'It may have been removed.', 'tone' => 'warning']);
+            return $this->list(['title' => Lang::t('That certificate is not on your list'), 'text' => Lang::t('It may have been removed.'), 'tone' => 'warning']);
         }
         if (!in_array($name, array_map('strtolower', $record->names), true) || $record->stage !== Snapshot::STAGE_PENDING || $record->operation !== null) {
-            return $this->show('GET', $id, [], ['title' => 'Nothing to change', 'text' => 'This name is not waiting for a proof.', 'tone' => 'info']);
+            return $this->show('GET', $id, [], ['title' => Lang::t('Nothing to change'), 'text' => Lang::t('This name is not waiting for a proof.'), 'tone' => 'info']);
         }
         try {
             $token    = Token::parse($record->token);
@@ -426,7 +427,7 @@ final class App
         }
         $domain = $snapshot->domain($name);
         if ($snapshot->stage !== Snapshot::STAGE_PENDING || $domain === null || $domain->isValidated()) {
-            return $this->show('GET', $id, [], ['title' => 'Nothing to change', 'text' => 'This name is already proven or not waiting for a proof.', 'tone' => 'info']);
+            return $this->show('GET', $id, [], ['title' => Lang::t('Nothing to change'), 'text' => Lang::t('This name is already proven or not waiting for a proof.'), 'tone' => 'info']);
         }
 
         $wildcard = str_starts_with($name, '*.');
@@ -449,7 +450,7 @@ final class App
             return $this->view->render('cpanel/proof', $state);
         }
         if (!$this->guard->accepts('proof:' . $id . ':' . $name, $method, $post)) {
-            $state['error'] = ['title' => 'This page was open for too long', 'text' => 'Nothing was changed. Please choose again.', 'code' => ''];
+            $state['error'] = ['title' => Lang::t('This page was open for too long'), 'text' => Lang::t('Nothing was changed. Please choose again.'), 'code' => ''];
 
             return $this->view->render('cpanel/proof', $state);
         }
@@ -459,24 +460,24 @@ final class App
         $state['chosenEmail'] = $email;
         if (!in_array($choice, $wildcard ? [DomainState::METHOD_DNS, DomainState::METHOD_EMAIL] : [DomainState::METHOD_HTTP, DomainState::METHOD_DNS, DomainState::METHOD_EMAIL], true)
             || ($choice === DomainState::METHOD_EMAIL && !in_array($email, $emails, true))) {
-            $state['error'] = ['title' => 'Please choose one of the ways', 'text' => $choice === DomainState::METHOD_EMAIL ? 'Choose one of the listed addresses.' : 'Nothing was changed.', 'code' => ''];
+            $state['error'] = ['title' => Lang::t('Please choose one of the ways'), 'text' => $choice === DomainState::METHOD_EMAIL ? Lang::t('Choose one of the listed addresses.') : Lang::t('Nothing was changed.'), 'code' => ''];
 
             return $this->view->render('cpanel/proof', $state);
         }
         try {
             $this->client->changeValidation($token, $name, $choice === DomainState::METHOD_EMAIL ? $email : $choice);
         } catch (GatewayException $e) {
-            $state['error'] = ['title' => 'The way could not be changed', 'text' => $e->getMessage(), 'code' => strtoupper($e->kind) . ($e->httpCode ? '-' . $e->httpCode : '') . ' · ' . TraceId::current()];
+            $state['error'] = ['title' => Lang::t('The way could not be changed'), 'text' => $e->getMessage(), 'code' => strtoupper($e->kind) . ($e->httpCode ? '-' . $e->httpCode : '') . ' · ' . TraceId::current()];
 
             return $this->view->render('cpanel/proof', $state);
         }
         $told = match ($choice) {
-            DomainState::METHOD_EMAIL => 'An approval e-mail goes to ' . $email . '. Open it and follow the link.',
-            DomainState::METHOD_DNS   => ($zone['local'] ?? false) === true ? 'We add the DNS record for you.' : 'Add the DNS record shown below where the DNS of the domain is managed.',
-            default                   => 'We place the validation file on the website.',
+            DomainState::METHOD_EMAIL => Lang::t('An approval e-mail goes to {address}. Open it and follow the link.', ['address' => $email]),
+            DomainState::METHOD_DNS   => ($zone['local'] ?? false) === true ? Lang::t('We add the DNS record for you.') : Lang::t('Add the DNS record shown below where the DNS of the domain is managed.'),
+            default                   => Lang::t('We place the validation file on the website.'),
         };
 
-        return $this->show('GET', $id, [], ['title' => 'Changed', 'text' => $told, 'tone' => 'success']);
+        return $this->show('GET', $id, [], ['title' => Lang::t('Changed'), 'text' => $told, 'tone' => 'success']);
     }
 
     /**
@@ -488,11 +489,11 @@ final class App
     {
         $record = preg_match('/^[0-9a-f]{16}$/', $id) ? $this->store->read()->get($id) : null;
         if ($record === null) {
-            return $this->list(['title' => 'That certificate is not on your list', 'text' => 'It may have been removed.', 'tone' => 'warning']);
+            return $this->list(['title' => Lang::t('That certificate is not on your list'), 'text' => Lang::t('It may have been removed.'), 'tone' => 'warning']);
         }
         if (!Reissuer::possible($record)) {
             return $this->show('GET', $id, [], strtoupper($method) === 'POST'
-                ? ['title' => 'Nothing was started', 'text' => 'This certificate cannot be replaced right now. It may already be on its way.', 'tone' => 'warning']
+                ? ['title' => Lang::t('Nothing was started'), 'text' => Lang::t('This certificate cannot be replaced right now. It may already be on its way.'), 'tone' => 'warning']
                 : null);
         }
         $from     = Reissuer::dueFrom($record);
@@ -530,7 +531,7 @@ final class App
             return $this->view->render('cpanel/reissue', $state);
         }
         if (!$this->guard->accepts('reissue:' . $id, $method, $post)) {
-            $state['error'] = ['title' => 'This page was open for too long', 'text' => 'Nothing was started. Please confirm again.', 'code' => ''];
+            $state['error'] = ['title' => Lang::t('This page was open for too long'), 'text' => Lang::t('Nothing was started. Please confirm again.'), 'code' => ''];
 
             return $this->view->render('cpanel/reissue', $state);
         }
@@ -557,7 +558,7 @@ final class App
             }
         }
         if (($post['confirm'] ?? '') !== '1') {
-            $state['error'] = ['title' => 'Please tick the box to confirm', 'text' => 'Nothing was started.', 'code' => ''];
+            $state['error'] = ['title' => Lang::t('Please tick the box to confirm'), 'text' => Lang::t('Nothing was started.'), 'code' => ''];
 
             return $this->view->render('cpanel/reissue', $state);
         }
@@ -583,16 +584,16 @@ final class App
             $this->reissuer()->reissue($id, $extra, $dns);
         } catch (ReissueException $e) {
             if ($e->open) {
-                return $this->show('GET', $id, [], ['title' => 'We are not sure the request arrived', 'text' => $e->getMessage(), 'tone' => 'warning', 'code' => $e->reference]);
+                return $this->show('GET', $id, [], ['title' => Lang::t('We are not sure the request arrived'), 'text' => $e->getMessage(), 'tone' => 'warning', 'code' => $e->reference]);
             }
-            $state['error'] = ['title' => 'The certificate could not be replaced', 'text' => $e->getMessage() . ' Your website keeps using the current certificate.', 'code' => $e->reference];
+            $state['error'] = ['title' => Lang::t('The certificate could not be replaced'), 'text' => $e->getMessage() . ' ' . Lang::t('Your website keeps using the current certificate.'), 'code' => $e->reference];
 
             return $this->view->render('cpanel/reissue', $state);
         }
 
         $told = implode(' ', array_map(static fn (array $n): string => $n['text'], $notes));
 
-        return $this->show('GET', $id, [], ['title' => 'A new certificate was requested', 'text' => trim('Your website keeps using the current one until the new one is ready. That usually takes a few minutes. ' . $told), 'tone' => 'success']);
+        return $this->show('GET', $id, [], ['title' => Lang::t('A new certificate was requested'), 'text' => trim(Lang::t('Your website keeps using the current one until the new one is ready. That usually takes a few minutes.') . ' ' . $told), 'tone' => 'success']);
     }
 
     /**
@@ -627,7 +628,7 @@ final class App
         $data = $this->store->read();
         $old  = preg_match('/^[0-9a-f]{16}$/', $id) ? $data->get($id) : null;
         if ($old === null) {
-            return $this->list(['title' => 'That certificate is not on your list', 'text' => 'It may have been removed.', 'tone' => 'warning']);
+            return $this->list(['title' => Lang::t('That certificate is not on your list'), 'text' => Lang::t('It may have been removed.'), 'tone' => 'warning']);
         }
         if (!Renewal::renewable($old)) {
             return $this->show('GET', $id, []);
@@ -652,36 +653,36 @@ final class App
         $pasted = is_string($post['token'] ?? null) ? trim($post['token']) : '';
         $state['pasted'] = mb_substr($pasted, 0, 200);
         if (!$this->guard->accepts('renew:' . $id, $method, $post)) {
-            $state['error'] = ['title' => 'This page was open for too long', 'text' => 'Please check the token again.', 'code' => ''];
+            $state['error'] = ['title' => Lang::t('This page was open for too long'), 'text' => Lang::t('Please check the token again.'), 'code' => ''];
 
             return $this->view->render('cpanel/renew', $state);
         }
         try {
             $record = (new Redeemer($this->client, $this->config->environment(), $this->store))->redeem($pasted)['record'];
         } catch (InvalidTokenException $e) {
-            $state['error'] = ['title' => 'We couldn\'t recognise this token', 'text' => 'Most often a few characters are missing at the start or end. Copy it again from the e-mail or the order page of your hosting provider.', 'code' => 'TOKEN_FORMAT'];
+            $state['error'] = ['title' => Lang::t('We couldn\'t recognise this token'), 'text' => Lang::t('Most often a few characters are missing at the start or end. Copy it again from the e-mail or the order page of your hosting provider.'), 'code' => 'TOKEN_FORMAT'];
 
             return $this->view->render('cpanel/renew', $state);
         } catch (RedeemException $e) {
-            $state['error'] = ['title' => 'This token can no longer be used', 'text' => $e->getMessage(), 'code' => 'ORDER_ENDED'];
+            $state['error'] = ['title' => Lang::t('This token can no longer be used'), 'text' => $e->getMessage(), 'code' => 'ORDER_ENDED'];
 
             return $this->view->render('cpanel/renew', $state);
         } catch (GatewayException $e) {
             $state['error'] = [
-                'title' => $e->kind === GatewayException::KIND_TOKEN ? 'We couldn\'t recognise this token' : 'The token could not be checked right now',
-                'text'  => $e->getMessage() . ($e->isTemporary() ? ' Nothing was changed; please try again in a few minutes.' : ''),
+                'title' => $e->kind === GatewayException::KIND_TOKEN ? Lang::t('We couldn\'t recognise this token') : Lang::t('The token could not be checked right now'),
+                'text'  => $e->getMessage() . ($e->isTemporary() ? ' ' . Lang::t('Nothing was changed; please try again in a few minutes.') : ''),
                 'code'  => strtoupper($e->kind) . ($e->httpCode ? '-' . $e->httpCode : '') . ' · ' . TraceId::current(),
             ];
 
             return $this->view->render('cpanel/renew', $state);
         }
         if ($record->id === $old->id) {
-            $state['error'] = ['title' => 'This is the token the certificate already uses', 'text' => 'A renewed order comes with a new token. Look for it in the newest e-mail or order page of your hosting provider.', 'code' => ''];
+            $state['error'] = ['title' => Lang::t('This is the token the certificate already uses'), 'text' => Lang::t('A renewed order comes with a new token. Look for it in the newest e-mail or order page of your hosting provider.'), 'code' => ''];
 
             return $this->view->render('cpanel/renew', $state);
         }
         if (!Renewal::link($this->store, $old->id, $record->id)) {
-            $state['error'] = ['title' => 'This token is already used for another certificate', 'text' => 'It is on your list' . (($record->names[0] ?? '') !== '' ? ' for ' . $record->names[0] : '') . '. A renewal needs a token that is not in use yet.', 'code' => ''];
+            $state['error'] = ['title' => Lang::t('This token is already used for another certificate'), 'text' => (($record->names[0] ?? '') !== '' ? Lang::t('It is on your list for {name}.', ['name' => $record->names[0]]) : Lang::t('It is on your list.')) . ' ' . Lang::t('A renewal needs a token that is not in use yet.'), 'code' => ''];
 
             return $this->view->render('cpanel/renew', $state);
         }
@@ -689,7 +690,7 @@ final class App
 
         return $record->stage === Snapshot::STAGE_NEW
             ? $this->configure('GET', $record->id, [])
-            : $this->show('GET', $record->id, [], ['title' => 'New order added', 'text' => 'It takes over from the current certificate as soon as its own certificate is installed.', 'tone' => 'success']);
+            : $this->show('GET', $record->id, [], ['title' => Lang::t('New order added'), 'text' => Lang::t('It takes over from the current certificate as soon as its own certificate is installed.'), 'tone' => 'success']);
     }
 
     /**
@@ -777,7 +778,7 @@ final class App
     {
         $record = preg_match('/^[0-9a-f]{16}$/', $id) ? $this->store->read()->get($id) : null;
         if ($record === null) {
-            return $this->list(['title' => 'That certificate is not on your list', 'text' => 'It may have been removed.', 'tone' => 'warning']);
+            return $this->list(['title' => Lang::t('That certificate is not on your list'), 'text' => Lang::t('It may have been removed.'), 'tone' => 'warning']);
         }
 
         $ask      = false;
@@ -789,9 +790,9 @@ final class App
         } elseif (strtoupper($method) === 'POST' && ($post['do'] ?? '') === 'resend' && $this->guard->accepts('resend:' . $id, $method, $post)) {
             try {
                 $this->client->resendValidationEmail(Token::parse($record->token));
-                $flash = ['title' => 'The approval e-mail was sent again', 'text' => 'It may take a few minutes to arrive. Look in the spam folder too.', 'tone' => 'success'];
+                $flash = ['title' => Lang::t('The approval e-mail was sent again'), 'text' => Lang::t('It may take a few minutes to arrive. Look in the spam folder too.'), 'tone' => 'success'];
             } catch (GatewayException | InvalidTokenException $e) {
-                $flash = ['title' => 'The e-mail could not be sent again', 'text' => $e->getMessage(), 'tone' => 'danger', 'code' => TraceId::current()];
+                $flash = ['title' => Lang::t('The e-mail could not be sent again'), 'text' => $e->getMessage(), 'tone' => 'danger', 'code' => TraceId::current()];
             }
         } elseif (strtoupper($method) === 'POST' && ($post['do'] ?? '') === 'install' && $this->guard->accepts('install:' . $id, $method, $post)) {
             $install = true;
@@ -812,8 +813,8 @@ final class App
                 }
             }) ?? $record;
             $flash = $mode === 'elsewhere'
-                ? ['title' => 'Left to the other system', 'text' => 'This server no longer replaces this certificate. A new version is installed here once its private key is in ' . PanelName::get() . '.', 'tone' => 'success']
-                : ['title' => 'Managed here again', 'text' => 'This server replaces the certificate before it expires.', 'tone' => 'success'];
+                ? ['title' => Lang::t('Left to the other system'), 'text' => Lang::t('This server no longer replaces this certificate. A new version is installed here once its private key is in {panel}.', ['panel' => PanelName::get()]), 'tone' => 'success']
+                : ['title' => Lang::t('Managed here again'), 'text' => Lang::t('This server replaces the certificate before it expires.'), 'tone' => 'success'];
         } elseif ($takeBack) {
             // the certificate is put back further down, where an install is done
         } elseif (strtoupper($method) === 'POST' && $mode === 'redirect' && $this->guard->accepts('redirect:' . $id, $method, $post)) {
@@ -823,10 +824,10 @@ final class App
             if (($post['do'] ?? '') === 'remove' && $spare && $this->guard->accepts('remove:' . $id, $method, $post)) {
                 $this->store->update(static fn (StoreData $data) => $data->remove($id));
 
-                return $this->list(['title' => 'Removed from your list', 'text' => Renewal::retired($record) ? 'The certificate that took its place is not affected.' : 'The token itself is untouched: you can add it again at any time.', 'tone' => 'success']);
+                return $this->list(['title' => Lang::t('Removed from your list'), 'text' => Renewal::retired($record) ? Lang::t('The certificate that took its place is not affected.') : Lang::t('The token itself is untouched: you can add it again at any time.'), 'tone' => 'success']);
             }
 
-            return $this->list(['title' => 'Nothing was changed', 'text' => 'The page was open for too long. Please try again.', 'tone' => 'warning']);
+            return $this->list(['title' => Lang::t('Nothing was changed'), 'text' => Lang::t('The page was open for too long. Please try again.'), 'tone' => 'warning']);
         }
 
         // a set-up that was interrupted or never confirmed is settled first
@@ -857,7 +858,7 @@ final class App
                 return $current;
             }) ?? $record;
         } catch (GatewayException | InvalidTokenException | \UnexpectedValueException $e) {
-            $stale = $retired ? null : ['text' => $e instanceof GatewayException ? $e->getMessage() : 'The current state could not be read.', 'code' => TraceId::current()];
+            $stale = $retired ? null : ['text' => $e instanceof GatewayException ? $e->getMessage() : Lang::t('The current state could not be read.'), 'code' => TraceId::current()];
         }
 
         // proofs of ownership: placed while the order waits, taken away once it no longer does
@@ -872,8 +873,8 @@ final class App
         }
         if ($ask && $flash === null && $snapshot?->stage === Snapshot::STAGE_PENDING) {
             $flash = $proving['asked']
-                ? ['title' => 'We asked the certificate authority to check again', 'text' => 'This usually takes a few minutes. This page updates by itself.', 'tone' => 'success']
-                : ['title' => 'Nothing new to check yet', 'text' => $proving['note'] !== '' ? $proving['note'] : 'There is no proof waiting for a check.', 'tone' => 'info'];
+                ? ['title' => Lang::t('We asked the certificate authority to check again'), 'text' => Lang::t('This usually takes a few minutes. This page updates by itself.'), 'tone' => 'success']
+                : ['title' => Lang::t('Nothing new to check yet'), 'text' => $proving['note'] !== '' ? $proving['note'] : Lang::t('There is no proof waiting for a check.'), 'tone' => 'info'];
         }
 
         // an issued certificate is installed as soon as the page sees it; after a failure only when asked again
@@ -885,16 +886,16 @@ final class App
                 $record = $done['record'];
                 $flash  = $done['sites'] === []
                     ? ($record->away !== null
-                        ? ['title' => 'Another certificate is in use on this website', 'text' => 'It was put there after this one, so this one was not put back. You can put it back below.', 'tone' => 'info']
-                        : ['title' => 'Another certificate protects this website', 'text' => 'A newer order of this account is installed there, so this one was not put back.', 'tone' => 'info'])
+                        ? ['title' => Lang::t('Another certificate is in use on this website'), 'text' => Lang::t('It was put there after this one, so this one was not put back. You can put it back below.'), 'tone' => 'info']
+                        : ['title' => Lang::t('Another certificate protects this website'), 'text' => Lang::t('A newer order of this account is installed there, so this one was not put back.'), 'tone' => 'info'])
                     : ($record->lastError === ''
-                    ? ['title' => 'Certificate installed', 'text' => 'Your website now uses it: ' . implode(', ', array_keys($done['sites'])) . '.', 'tone' => 'success']
-                    : ['title' => 'Certificate installed, with a problem', 'text' => $record->lastError, 'tone' => 'warning']);
+                    ? ['title' => Lang::t('Certificate installed'), 'text' => Lang::t('Your website now uses it: {sites}.', ['sites' => implode(', ', array_keys($done['sites']))]), 'tone' => 'success']
+                    : ['title' => Lang::t('Certificate installed, with a problem'), 'text' => Lang::t($record->lastError), 'tone' => 'warning']);
             } catch (InstallException $e) {
                 $record = $this->store->read()->get($id) ?? $record;
                 $flash  = $e->reference === CertBundle::OTHER_KEY
-                    ? ($install ? ['title' => 'The private key is still not on this server', 'text' => 'Nothing was changed on your website.', 'tone' => 'warning'] : $flash)
-                    : ['title' => 'The certificate could not be installed', 'text' => $e->getMessage(), 'tone' => 'danger', 'code' => $e->reference];
+                    ? ($install ? ['title' => Lang::t('The private key is still not on this server'), 'text' => Lang::t('Nothing was changed on your website.'), 'tone' => 'warning'] : $flash)
+                    : ['title' => Lang::t('The certificate could not be installed'), 'text' => $e->getMessage(), 'tone' => 'danger', 'code' => $e->reference];
             }
         }
 
@@ -916,7 +917,7 @@ final class App
             'orderEnds' => View::date($record->orderEndsAt),
             'orderTerm' => View::term($record->termMonths),
             'id'        => $record->id,
-            'title'     => $record->names[0] ?? 'New certificate',
+            'title'     => $record->names[0] ?? Lang::t('New certificate'),
             'status'    => Status::of($record, ($renewal['successor'] ?? '') !== ''),
             'stage'     => $record->stage,
             'names'     => $names,
@@ -967,16 +968,16 @@ final class App
         $states = $this->redirectStates($record);
         $site   = strtolower(trim($site));
         if ($states === null || !array_key_exists($site, $states) || !$this->panel instanceof HasRedirects) {
-            return ['title' => 'Nothing was changed', 'text' => 'That website does not use this certificate.', 'tone' => 'warning'];
+            return ['title' => Lang::t('Nothing was changed'), 'text' => Lang::t('That website does not use this certificate.'), 'tone' => 'warning'];
         }
         try {
             $this->panel->redirects()->set($site, $on);
         } catch (PanelException $e) {
-            return ['title' => 'The redirect could not be changed', 'text' => PanelName::get() . ' refused: ' . $e->getMessage(), 'tone' => 'danger', 'code' => TraceId::current()];
+            return ['title' => Lang::t('The redirect could not be changed'), 'text' => Lang::t('{panel} refused: {reason}', ['panel' => PanelName::get(), 'reason' => $e->getMessage()]), 'tone' => 'danger', 'code' => TraceId::current()];
         }
 
         return $on
-            ? ['title' => 'Visitors are sent to HTTPS', 'text' => 'Visitors who open http://' . $site . ' are sent to https://. ' . PanelName::get() . ' applies the change within about a minute.', 'tone' => 'success']
-            : ['title' => 'The redirect is off', 'text' => 'http://' . $site . ' opens without HTTPS again. ' . PanelName::get() . ' applies the change within about a minute.', 'tone' => 'success'];
+            ? ['title' => Lang::t('Visitors are sent to HTTPS'), 'text' => Lang::t('Visitors who open http://{site} are sent to https://. {panel} applies the change within about a minute.', ['site' => $site, 'panel' => PanelName::get()]), 'tone' => 'success']
+            : ['title' => Lang::t('The redirect is off'), 'text' => Lang::t('http://{site} opens without HTTPS again. {panel} applies the change within about a minute.', ['site' => $site, 'panel' => PanelName::get()]), 'tone' => 'success'];
     }
 }

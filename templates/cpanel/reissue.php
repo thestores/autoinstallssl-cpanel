@@ -25,10 +25,10 @@ use SslPlugin\View\View;
 
 $back = $self . '?page=view&id=' . rawurlencode($id);
 ?>
-<a class="sp-back" href="<?= $e($back) ?>">&larr; Back</a>
+<a class="sp-back" href="<?= $e($back) ?>">&larr; <?= $t('Back') ?></a>
 <div class="sp-head">
     <div>
-        <h1 class="sp-title"><?= ($takeover ?? false) ? 'Take over this certificate' : 'Replace this certificate now' ?></h1>
+        <h1 class="sp-title"><?= ($takeover ?? false) ? $t('Take over this certificate') : $t('Replace this certificate now') ?></h1>
         <p class="sp-lead"><?= $e($title) ?></p>
     </div>
 </div>
@@ -47,8 +47,8 @@ $single     = (int)(($san ?? [])['single'] ?? 0);
 <?php if ($warnings !== []): ?>
 <div class="sp-notice sp-notice--warning" role="alert">
     <div>
-        <p class="sp-notice__title">Nothing was sent yet: please check first</p>
-        <p class="sp-notice__text">We looked at the new names the way the certificate authority will. The new certificate would probably get stuck:</p>
+        <p class="sp-notice__title"><?= $t('Nothing was sent yet: please check first') ?></p>
+        <p class="sp-notice__text"><?= $t('We looked at the new names the way the certificate authority will. The new certificate would probably get stuck:') ?></p>
         <ul class="sp-bullets">
 <?php foreach ($warnings as $w): ?>
             <li><?= $e($w['text']) ?></li>
@@ -57,7 +57,7 @@ $single     = (int)(($san ?? [])['single'] ?? 0);
             <li class="sp-muted"><?= $e($n['text']) ?></li>
 <?php endforeach; ?>
         </ul>
-        <p class="sp-notice__text">Fix it and send the form again, untick the name, or tick &ldquo;Request it anyway&rdquo; below.</p>
+        <p class="sp-notice__text"><?= $t('Fix it and send the form again, untick the name, or tick "Request it anyway" below.') ?></p>
     </div>
 </div>
 <?php endif; ?>
@@ -67,24 +67,24 @@ $single     = (int)(($san ?? [])['single'] ?? 0);
 
 <?php if ($takeover ?? false): ?>
     <div class="sp-card">
-        <div class="sp-card__head"><h2 class="sp-subtitle">This server takes the certificate back</h2></div>
+        <div class="sp-card__head"><h2 class="sp-subtitle"><?= $t('This server takes the certificate back') ?></h2></div>
         <div class="sp-card__body sp-stack">
-            <p>A new certificate is requested with a private key of this server, and from then on this server replaces it before it expires. Do this only if the other system should stop: the certificate it holds may be cancelled once the new one is issued.</p>
+            <p><?= $t('A new certificate is requested with a private key of this server, and from then on this server replaces it before it expires. Do this only if the other system should stop: the certificate it holds may be cancelled once the new one is issued.') ?></p>
             <dl class="sp-facts">
-                <dt>Covers</dt>
+                <dt><?= $t('Covers') ?></dt>
                 <dd><?= $e(implode(', ', $names)) ?></dd>
             </dl>
         </div>
     </div>
 <?php else: ?>
     <div class="sp-card">
-        <div class="sp-card__head"><h2 class="sp-subtitle">You usually do not need this</h2></div>
+        <div class="sp-card__head"><h2 class="sp-subtitle"><?= $t('You usually do not need this') ?></h2></div>
         <div class="sp-card__body sp-stack">
-            <p>This certificate is replaced automatically before it expires<?= $renewsFrom !== '' ? ', from <strong>' . $e($renewsFrom) . '</strong>' : '' ?>. Replace it by hand only when you need a new one right away, for example because its private key may have been seen by someone else.</p>
+            <p><?= $renewsFrom !== '' ? $th('This certificate is replaced automatically before it expires, from {date}.', ['date' => '<strong>' . $e($renewsFrom) . '</strong>']) : $t('This certificate is replaced automatically before it expires.') ?> <?= $t('Replace it by hand only when you need a new one right away, for example because its private key may have been seen by someone else.') ?></p>
             <dl class="sp-facts">
-                <dt>Covers</dt>
+                <dt><?= $t('Covers') ?></dt>
                 <dd><?= $e(implode(', ', $names)) ?></dd>
-                <dt>Current certificate expires</dt>
+                <dt><?= $t('Current certificate expires') ?></dt>
                 <dd><?= $e(View::date($installed['not_after'] ?? null)) ?></dd>
             </dl>
         </div>
@@ -93,23 +93,23 @@ $single     = (int)(($san ?? [])['single'] ?? 0);
 
 <?php $kept = !empty($namesKept); ?>
 <?php if ($kept && !$offerNames): ?>
-    <p class="sp-help">The new certificate covers the same names as now. Names on this certificate cannot be removed or swapped; to add a name, add more names to the order first.</p>
+    <p class="sp-help"><?= $t('The new certificate covers the same names as now. Names on this certificate cannot be removed or swapped; to add a name, add more names to the order first.') ?></p>
 <?php endif; ?>
 <?php if ($offerNames): ?>
     <div class="sp-card">
-        <div class="sp-card__head"><h2 class="sp-subtitle">Names on the new certificate</h2></div>
+        <div class="sp-card__head"><h2 class="sp-subtitle"><?= $t('Names on the new certificate') ?></h2></div>
         <div class="sp-card__body sp-stack">
             <input type="hidden" name="names_shown" value="1">
 <?php if ($kept): ?>
-            <p><strong><?= $e($main) ?></strong> stays the main name, and the names on the certificate now stay on it. Your order includes <?= $e((string)$single) ?> extra name<?= $single === 1 ? '' : 's' ?>: you can add names up to that number.</p>
+            <p><?= ($single === 1 ? $th('{main} stays the main name, and the names on the certificate now stay on it. Your order includes 1 extra name: you can add names up to that number.', ['main' => '<strong>' . $e($main) . '</strong>']) : $th('{main} stays the main name, and the names on the certificate now stay on it. Your order includes {n} extra names: you can add names up to that number.', ['main' => '<strong>' . $e($main) . '</strong>', 'n' => $single])) ?></p>
 <?php else: ?>
-            <p><strong><?= $e($main) ?></strong> stays the main name. <?= $single > 0 ? 'Your order includes ' . $single . ' extra name' . ($single === 1 ? '' : 's') . ': add or remove them here.' : 'Your order includes no extra names: untick the ones you no longer need.' ?></p>
+            <p><?= $th('{main} stays the main name.', ['main' => '<strong>' . $e($main) . '</strong>']) ?> <?= $single > 0 ? ($single === 1 ? $t('Your order includes 1 extra name: add or remove them here.') : $t('Your order includes {n} extra names: add or remove them here.', ['n' => $single])) : $t('Your order includes no extra names: untick the ones you no longer need.') ?></p>
 <?php endif; ?>
 <?php if (isset($errors['more'])): ?>
             <p class="sp-error" role="alert"><?= $e($errors['more']) ?></p>
 <?php endif; ?>
 <?php if ($choices === []): ?>
-            <p class="sp-muted">This account has no other domains to add.</p>
+            <p class="sp-muted"><?= $t('This account has no other domains to add.') ?></p>
 <?php else: ?>
             <ul class="sp-choices sp-choices--scroll">
 <?php foreach ($choices as $name): ?>
@@ -123,7 +123,7 @@ $single     = (int)(($san ?? [])['single'] ?? 0);
 <?php endif; ?>
                         <span class="sp-choice__main"><?= $e($name) ?></span>
 <?php if (in_array($name, $current, true)): ?>
-                        <span class="sp-muted sp-small">on the certificate now</span>
+                        <span class="sp-muted sp-small"><?= $t('on the certificate now') ?></span>
 <?php endif; ?>
                     </label>
                 </li>
@@ -131,38 +131,38 @@ $single     = (int)(($san ?? [])['single'] ?? 0);
             </ul>
 <?php endif; ?>
 <?php if ($kept): ?>
-            <p class="sp-help">A name you add is proven before the new certificate is issued.</p>
+            <p class="sp-help"><?= $t('A name you add is proven before the new certificate is issued.') ?></p>
 <?php else: ?>
-            <p class="sp-help">A name you add is proven before the new certificate is issued. A website whose name you remove gets a free certificate from cPanel (AutoSSL) once the new one is installed, where your account has it; otherwise it keeps the current certificate until that one ends.</p>
+            <p class="sp-help"><?= $t('A name you add is proven before the new certificate is issued. A website whose name you remove gets a free certificate from cPanel (AutoSSL) once the new one is installed, where your account has it; otherwise it keeps the current certificate until that one ends.') ?></p>
 <?php endif; ?>
         </div>
     </div>
 <?php endif; ?>
 
     <div class="sp-card">
-        <div class="sp-card__head"><h2 class="sp-subtitle">What happens</h2></div>
+        <div class="sp-card__head"><h2 class="sp-subtitle"><?= $t('What happens') ?></h2></div>
         <div class="sp-card__body sp-stack">
             <ul class="sp-bullets">
-                <li>A new private key is created and a new certificate is requested for <?= $offerNames ? 'the names above' : 'the same names' ?>.</li>
-                <li>The certificate authority checks again that the domain is yours. We place the proof for you where we can; this usually takes a few minutes.</li>
-                <li>Your website keeps using the current certificate until the new one is ready, then it is swapped in automatically.</li>
-                <li>The certificate authority may cancel the current certificate some time after the new one is issued. If you also use it somewhere else, such as on another server, install the new one there too.</li>
+                <li><?= $offerNames ? $t('A new private key is created and a new certificate is requested for the names above.') : $t('A new private key is created and a new certificate is requested for the same names.') ?></li>
+                <li><?= $t('The certificate authority checks again that the domain is yours. We place the proof for you where we can; this usually takes a few minutes.') ?></li>
+                <li><?= $t('Your website keeps using the current certificate until the new one is ready, then it is swapped in automatically.') ?></li>
+                <li><?= $t('The certificate authority may cancel the current certificate some time after the new one is issued. If you also use it somewhere else, such as on another server, install the new one there too.') ?></li>
             </ul>
 <?php if ($warnings !== []): ?>
             <label class="sp-check">
                 <input type="checkbox" name="anyway" value="1">
-                <span>Request it anyway: I know about the points above</span>
+                <span><?= $t('Request it anyway: I know about the points above') ?></span>
             </label>
 <?php endif; ?>
             <label class="sp-check">
                 <input type="checkbox" name="confirm" value="1" required>
-                <span>I understand, and I want a new certificate now</span>
+                <span><?= $t('I understand, and I want a new certificate now') ?></span>
             </label>
         </div>
     </div>
 
     <div class="sp-form__actions">
-        <button class="sp-btn sp-btn--primary" type="submit"><?= ($takeover ?? false) ? 'Take over here' : 'Replace certificate' ?></button>
-        <a class="sp-btn" href="<?= $e($back) ?>"><?= ($takeover ?? false) ? 'Not now' : 'Keep the current one' ?></a>
+        <button class="sp-btn sp-btn--primary" type="submit"><?= ($takeover ?? false) ? $t('Take over here') : $t('Replace certificate') ?></button>
+        <a class="sp-btn" href="<?= $e($back) ?>"><?= ($takeover ?? false) ? $t('Not now') : $t('Keep the current one') ?></a>
     </div>
 </form>

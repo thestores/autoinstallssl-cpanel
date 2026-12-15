@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace SslPlugin\Cpanel;
 
+use SslPlugin\I18n\Lang;
+
 /**
  * UAPI through cPanel's uapi command, for runs outside a page (the account job, the command line).
  * The command is started directly, without a shell, as the account that runs the plugin.
@@ -31,7 +33,7 @@ final class UapiCli implements Uapi
 
         $process = @proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         if (!is_resource($process)) {
-            throw new UapiException($call, [], 'cPanel could not be reached (the uapi command did not start).');
+            throw new UapiException($call, [], Lang::t('cPanel could not be reached (the uapi command did not start).'));
         }
         stream_set_blocking($pipes[1], false);
         stream_set_blocking($pipes[2], false);
@@ -50,7 +52,7 @@ final class UapiCli implements Uapi
                 fclose($pipes[1]);
                 fclose($pipes[2]);
                 proc_close($process);
-                throw new UapiException($call, [], 'cPanel did not answer ' . $call . ' in time.');
+                throw new UapiException($call, [], Lang::t('cPanel did not answer {call} in time.', ['call' => $call]));
             }
             usleep(20000);
         }

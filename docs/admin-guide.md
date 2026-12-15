@@ -145,6 +145,15 @@ Each customer can send their alerts to another address or switch them off for th
 the certificate list). The copy address from the settings still gets every alert, also for an account whose
 owner switched them off. With alerts off in WHM the customer's choice has no effect.
 
+## Languages
+
+The cPanel pages and the alert e-mails follow the language each account chose in cPanel. The plugin has English
+and French; any other language shows English. The WHM pages, the logs and the command line stay in English.
+Messages the certificate service sends back (shown in the activity list) are shown as they came.
+
+The texts live in `locales/<code>.php` in the plugin folder, keyed by the English text. `php tools/i18n.php fr`
+in the source lists texts that are missing in a language file or no longer used; the tests fail on either.
+
 ## Working beside cPanel's own SSL tools
 
 - **AutoSSL**: certificates of this plugin are replaced well before they end, so AutoSSL leaves them alone. If

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace SslPlugin\Panel;
 
+use SslPlugin\I18n\Lang;
+
 /**
  * Builds a certificate request for a key the panel already holds, with the domain name as its only field.
  *
@@ -23,16 +25,16 @@ final class LocalCsr
     {
         $commonName = Names::clean([$commonName])[0];
         if (strlen($commonName) > 64) {
-            throw new \InvalidArgumentException('The main domain name is too long for a certificate (64 characters at most).');
+            throw new \InvalidArgumentException(Lang::t('The main domain name is too long for a certificate (64 characters at most).'));
         }
         $key = @openssl_pkey_get_private($keyPem);
         if ($key === false) {
-            throw new PanelException('The private key could not be read.');
+            throw new PanelException(Lang::t('The private key could not be read.'));
         }
         $csr = @openssl_csr_new(['commonName' => $commonName], $key, ['digest_alg' => 'sha256', 'config' => __DIR__ . '/csr.cnf']);
         $pem = '';
         if ($csr === false || $csr === true || !openssl_csr_export($csr, $pem)) {
-            throw new PanelException('The certificate request could not be created.');
+            throw new PanelException(Lang::t('The certificate request could not be created.'));
         }
         while (openssl_error_string() !== false) {
             // drain OpenSSL's message queue so later calls do not report these

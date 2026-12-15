@@ -17,7 +17,7 @@ $role   = in_array($tone, ['danger', 'warning'], true) ? 'alert' : 'status';
     <p class="sp-notice__text"><?= $e($text) ?></p>
 <?php endif; ?>
 <?php if (($code ?? '') !== ''): ?>
-    <p class="sp-notice__code">Code: <?= $e($code) ?></p>
+    <p class="sp-notice__code"><?= $t('Code: {code}', ['code' => $code]) ?></p>
 <?php endif; ?>
 <?php if (($action ?? '') !== ''): ?>
     <div class="sp-notice__actions"><?= $action ?></div>

@@ -2,6 +2,12 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.33.0 – 2026-12-15
+- The cPanel pages and the alert e-mails are in the account's cPanel language. French comes with this version
+  (as in the earlier plugin); any other language shows English. WHM pages and logs stay English.
+- Texts are kept in `locales/<code>.php`, keyed by the English text; `tools/i18n.php` lists missing and unused
+  texts and a test fails on either, so a new text cannot ship without its translation.
+
 ## 0.32.1 – 2026-12-15
 - A waiting certificate page no longer redraws itself every minute only because the time of the last look
   changed: that time is updated in place, and the page is redrawn only when something else changed. A section

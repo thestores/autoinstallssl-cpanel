@@ -15,7 +15,7 @@ echo "Core -> $CORE"
 rm -rf "$CORE.new" && mkdir -p "$CORE.new"
 # the core keeps a complete copy of what it was installed from (pages and installer too): the self-update keeps
 # it as the version to go back to, and installs it again with its own installer
-cp -r "$SRC/src" "$SRC/bin" "$SRC/templates" "$SRC/pages" "$SRC/packaging" "$SRC/VERSION" "$CORE.new/"
+cp -r "$SRC/src" "$SRC/bin" "$SRC/templates" "$SRC/locales" "$SRC/pages" "$SRC/packaging" "$SRC/VERSION" "$CORE.new/"
 # the one stylesheet, also used by the WHM page (which cannot link to a theme folder)
 mkdir "$CORE.new/assets" && cp "$SRC/pages/cpanel/assets/sslplugin.css" "$CORE.new/assets/"
 chown -R root:root "$CORE.new" && chmod -R u=rwX,go=rX "$CORE.new"

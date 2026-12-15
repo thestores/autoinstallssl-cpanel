@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SslPlugin\Order;
 
+use SslPlugin\I18n\Lang;
 use SslPlugin\Panel\Domains;
 use SslPlugin\Panel\KeyTypes;
 use SslPlugin\Panel\Names;
@@ -49,7 +50,7 @@ final class EnrollRequest
         $wildcard = $text('wildcard') === '1';
         $common   = '';
         if ($domain === '' || !in_array($domain, $domains->names(), true)) {
-            $errors['domain'] = 'Please choose one of your domains.';
+            $errors['domain'] = Lang::t('Please choose one of your domains.');
         } else {
             $common = ($wildcard ? '*.' : '') . $domain;
         }
@@ -71,14 +72,14 @@ final class EnrollRequest
 
         $keyType = $text('key_type') !== '' ? $text('key_type') : KeyTypes::DEFAULT;
         if (!in_array($keyType, KeyTypes::ALL, true)) {
-            $errors['key_type'] = 'Please choose a key type from the list.';
+            $errors['key_type'] = Lang::t('Please choose a key type from the list.');
         }
 
         $proof = $text('proof') !== '' ? $text('proof') : self::PROOF_AUTO;
         if (!in_array($proof, self::PROOFS, true)) {
-            $errors['proof'] = 'Please choose how to prove ownership.';
+            $errors['proof'] = Lang::t('Please choose how to prove ownership.');
         } elseif ($proof === self::PROOF_FILE && $wildcard) {
-            $errors['proof'] = 'A wildcard certificate can only be proven with a DNS record.';
+            $errors['proof'] = Lang::t('A wildcard certificate can only be proven with a DNS record.');
         }
 
         $contact = [
@@ -88,16 +89,16 @@ final class EnrollRequest
             'phone'      => (string)preg_replace('/[^0-9+]/', '', $text('phone')),
         ];
         if (mb_strlen($contact['first_name']) < 2) {
-            $errors['first_name'] = 'Please enter your first name.';
+            $errors['first_name'] = Lang::t('Please enter your first name.');
         }
         if (mb_strlen($contact['last_name']) < 2) {
-            $errors['last_name'] = 'Please enter your last name.';
+            $errors['last_name'] = Lang::t('Please enter your last name.');
         }
         if (strlen($contact['email']) > 200 || filter_var($contact['email'], FILTER_VALIDATE_EMAIL) === false) {
-            $errors['email'] = 'Please enter a valid e-mail address.';
+            $errors['email'] = Lang::t('Please enter a valid e-mail address.');
         }
         if (!preg_match('/^\+?[0-9]{6,15}$/', $contact['phone'])) {
-            $errors['phone'] = 'Please enter a phone number with the country code, for example +37120000000.';
+            $errors['phone'] = Lang::t('Please enter a phone number with the country code, for example +37120000000.');
         }
 
         if ($errors !== []) {
@@ -127,7 +128,7 @@ final class EnrollRequest
                 continue;
             }
             if (!$allowed($name)) {
-                throw new EnrollInputException(['more' => 'One of the extra names is not a domain of this account.']);
+                throw new EnrollInputException(['more' => Lang::t('One of the extra names is not a domain of this account.')]);
             }
             $extra[] = $name;
         }
@@ -172,22 +173,18 @@ final class EnrollRequest
         $wild     = count(array_filter($extra, static fn (string $n): bool => str_starts_with($n, '*.')));
         $plain    = count($extra) - $wild;
         if ($single === 0 && $wildcard === 0 && $extra !== []) {
-            return 'Your certificate protects one domain (its www. address is included). Extra names are not part of this order.';
+            return Lang::t('Your certificate protects one domain (its www. address is included). Extra names are not part of this order.');
         }
         if ($plain > $single) {
-            return 'Your certificate includes ' . self::count($single, 'extra name') . '. Please choose no more than ' . $single . '.';
+            return $single === 1 ? Lang::t('Your certificate includes 1 extra name. Please choose no more than 1.') : Lang::t('Your certificate includes {n} extra names. Please choose no more than {n}.', ['n' => $single]);
         }
         if ($wild > $wildcard) {
-            return 'Your certificate includes ' . self::count($wildcard, 'extra wildcard name') . '.';
+            return $wildcard === 1 ? Lang::t('Your certificate includes 1 extra wildcard name.') : Lang::t('Your certificate includes {n} extra wildcard names.', ['n' => $wildcard]);
         }
 
         return '';
     }
 
-    public static function count(int $n, string $what): string
-    {
-        return $n . ' ' . $what . ($n === 1 ? '' : 's');
-    }
 
     /** @return string[] the main name first */
     public function names(): array

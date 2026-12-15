@@ -152,7 +152,7 @@ return [
         $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
         foreach ($files as $file) {
             $path = str_replace('\\', '/', substr((string)$file, strlen($root) + 1));
-            if (!preg_match('#^(templates|pages|packaging|src)/#', $path) || !preg_match('/\.(php|css|json|conf|svg|sh)$/', $path)) {
+            if (!preg_match('#^(templates|locales|pages|packaging|src)/#', $path) || !preg_match('/\.(php|css|json|conf|svg|sh)$/', $path)) {
                 continue;
             }
             // the three files that have to know the sellers: where the service lives, what a token looks like, what to clean

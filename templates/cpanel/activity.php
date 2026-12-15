@@ -9,36 +9,36 @@
  * @var string $certName
  */
 $base = ['page' => 'activity'] + ($id !== '' ? ['id' => $id] : []);
-$when = static fn (int $t): string => gmdate('j M Y, H:i', $t) . ' UTC';
+$when = static fn (int $time): string => \SslPlugin\View\View::stamp($time);
 ?>
-<a class="sp-back" href="<?= $e($id !== '' ? $self . '?page=view&id=' . rawurlencode($id) : $self) ?>">&larr; <?= $id !== '' ? 'Back to the certificate' : 'Certificates' ?></a>
+<a class="sp-back" href="<?= $e($id !== '' ? $self . '?page=view&id=' . rawurlencode($id) : $self) ?>">&larr; <?= $id !== '' ? $t('Back to the certificate') : $t('Certificates') ?></a>
 <div class="sp-head">
     <div>
-        <h1 class="sp-title">Activity<?= $id !== '' ? ': ' . $e($certName !== '' ? $certName : 'new certificate') : '' ?></h1>
-        <p class="sp-lead">What was done for your certificates, newest first. If something went wrong, the code in the last column helps support find it.</p>
+        <h1 class="sp-title"><?= $id === '' ? $t('Activity') : $t('Activity: {name}', ['name' => $certName !== '' ? $certName : $tr('new certificate')]) ?></h1>
+        <p class="sp-lead"><?= $t('What was done for your certificates, newest first. If something went wrong, the code in the last column helps support find it.') ?></p>
     </div>
 </div>
 
-<div class="sp-row sp-log-filter" role="group" aria-label="Show">
-    <a class="sp-btn<?= !$problems ? ' sp-btn--primary' : '' ?>" href="<?= $e($self . '?' . http_build_query($base)) ?>"<?= !$problems ? ' aria-current="page"' : '' ?>>Everything</a>
-    <a class="sp-btn<?= $problems ? ' sp-btn--primary' : '' ?>" href="<?= $e($self . '?' . http_build_query($base + ['problems' => '1'])) ?>"<?= $problems ? ' aria-current="page"' : '' ?>>Only problems</a>
+<div class="sp-row sp-log-filter" role="group" aria-label="<?= $t('Show') ?>">
+    <a class="sp-btn<?= !$problems ? ' sp-btn--primary' : '' ?>" href="<?= $e($self . '?' . http_build_query($base)) ?>"<?= !$problems ? ' aria-current="page"' : '' ?>><?= $t('Everything') ?></a>
+    <a class="sp-btn<?= $problems ? ' sp-btn--primary' : '' ?>" href="<?= $e($self . '?' . http_build_query($base + ['problems' => '1'])) ?>"<?= $problems ? ' aria-current="page"' : '' ?>><?= $t('Only problems') ?></a>
 <?php if ($id !== ''): ?>
-    <a class="sp-btn" href="<?= $e($self . '?page=activity') ?>">All certificates</a>
+    <a class="sp-btn" href="<?= $e($self . '?page=activity') ?>"><?= $t('All certificates') ?></a>
 <?php endif; ?>
 </div>
 
 <?php if ($rows === []): ?>
 <div class="sp-card">
     <div class="sp-empty">
-        <h2 class="sp-subtitle"><?= $problems ? 'No problems' : 'Nothing yet' ?></h2>
-        <p class="sp-lead"><?= $problems ? 'Nothing was refused and nothing went wrong.' : 'Steps appear here as soon as a certificate is added or checked.' ?></p>
+        <h2 class="sp-subtitle"><?= $problems ? $t('No problems') : $t('Nothing yet') ?></h2>
+        <p class="sp-lead"><?= $problems ? $t('Nothing was refused and nothing went wrong.') : $t('Steps appear here as soon as a certificate is added or checked.') ?></p>
     </div>
 </div>
 <?php else: ?>
 <div class="sp-card sp-log">
     <table>
         <thead>
-            <tr><th>When</th><th>Result</th><th>What</th><?= $id === '' ? '<th>Certificate</th>' : '' ?><th>Code</th></tr>
+            <tr><th><?= $t('When') ?></th><th><?= $t('Result') ?></th><th><?= $t('What') ?></th><?= $id === '' ? '<th>' . $t('Certificate') . '</th>' : '' ?><th><?= $t('Code') ?></th></tr>
         </thead>
         <tbody>
 <?php foreach ($rows as $row): ?>
@@ -48,14 +48,14 @@ $when = static fn (int $t): string => gmdate('j M Y, H:i', $t) . ' UTC';
                 <td>
                     <?= $e($row['what']) ?>
 <?php if ($row['times'] > 1): ?>
-                    <div class="sp-log__times"><?= (int)$row['times'] ?> times since <?= $e($when($row['first'])) ?></div>
+                    <div class="sp-log__times"><?= $t('{n} times since {time}', ['n' => (int)$row['times'], 'time' => $when($row['first'])]) ?></div>
 <?php endif; ?>
 <?php if ($row['text'] !== ''): ?>
                     <div class="sp-log__text"><?= $e($row['text']) ?></div>
 <?php endif; ?>
                 </td>
 <?php if ($id === ''): ?>
-                <td><?php if ($row['id'] !== ''): ?><a href="<?= $e($self . '?page=view&id=' . rawurlencode($row['id'])) ?>"><?= $e($row['name'] !== '' ? $row['name'] : 'New certificate') ?></a><?php endif; ?></td>
+                <td><?php if ($row['id'] !== ''): ?><a href="<?= $e($self . '?page=view&id=' . rawurlencode($row['id'])) ?>"><?= ($row['name'] !== '' ? $e($row['name']) : $t('New certificate')) ?></a><?php endif; ?></td>
 <?php endif; ?>
                 <td class="sp-log__trace"><?= $row['level'] !== 'info' ? $e($row['trace']) : '' ?></td>
             </tr>

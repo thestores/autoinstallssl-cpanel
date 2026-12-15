@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace SslPlugin\Cpanel;
 
+use SslPlugin\I18n\Lang;
+
 /**
  * The validation file a certificate authority looks for on the website:
  *   <website folder>/.well-known/pki-validation/<name given by the authority>
@@ -34,7 +36,7 @@ final class ProofFile implements \SslPlugin\Panel\ProofFiles
         $folder = $this->folderFor($websiteFolder, $fileName, true);
         $path   = $folder . '/' . $fileName;
         if (is_link($path)) {
-            throw new ProofException('The validation file on the website is a link, so it was left alone.');
+            throw new ProofException(Lang::t('The validation file on the website is a link, so it was left alone.'));
         }
         if (is_file($path) && @file_get_contents($path) === $content) {
             return $path;
@@ -43,7 +45,7 @@ final class ProofFile implements \SslPlugin\Panel\ProofFiles
         $temp = $path . '.' . bin2hex(random_bytes(4)) . '.tmp';
         if (@file_put_contents($temp, $content, LOCK_EX) === false || !@chmod($temp, 0644) || !@rename($temp, $path)) {
             @unlink($temp);
-            throw new ProofException('The validation file could not be written to the website folder (is the disk full or the folder read-only?).');
+            throw new ProofException(Lang::t('The validation file could not be written to the website folder (is the disk full or the folder read-only?).'));
         }
 
         return $path;
@@ -77,22 +79,22 @@ final class ProofFile implements \SslPlugin\Panel\ProofFiles
     private function folderFor(string $websiteFolder, string $fileName, bool $create): string
     {
         if (!self::safeName($fileName)) {
-            throw new ProofException('The certificate authority gave a file name the plugin does not accept.');
+            throw new ProofException(Lang::t('The certificate authority gave a file name the plugin does not accept.'));
         }
         $root = realpath($websiteFolder);
         if ($this->home === '' || $root === false || !is_dir($root) || !str_starts_with($root . '/', $this->home . '/')) {
-            throw new ProofException('The folder of this website was not found in your home directory.');
+            throw new ProofException(Lang::t('The folder of this website was not found in your home directory.'));
         }
 
         $folder = $root;
         foreach (explode('/', self::FOLDER) as $part) {
             $folder .= '/' . $part;
             if (is_link($folder)) {
-                throw new ProofException('The folder ' . self::FOLDER . ' of this website is a link, so the file was not placed.');
+                throw new ProofException(Lang::t('The folder {folder} of this website is a link, so the file was not placed.', ['folder' => self::FOLDER]));
             }
             if (!is_dir($folder)) {
                 if (!$create || file_exists($folder) || !@mkdir($folder, 0755)) {
-                    throw new ProofException('The folder ' . self::FOLDER . ' could not be created in the website folder.');
+                    throw new ProofException(Lang::t('The folder {folder} could not be created in the website folder.', ['folder' => self::FOLDER]));
                 }
                 @chmod($folder, 0755);
             }

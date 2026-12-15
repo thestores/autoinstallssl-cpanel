@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace SslPlugin\Gateway;
 
+use SslPlugin\I18n\Lang;
+
 /**
  * Turns a Gateway error into a sentence a website owner can read, without naming the seller behind the hosting
  * company (the cPanel side is white-label). Certificate authority names stay: they are the product the customer bought.
@@ -30,14 +32,14 @@ final class ErrorText
     public static function forUser(string $gatewayMessage, int $httpCode, string $kind): string
     {
         if ($kind === GatewayException::KIND_TOKEN) {
-            return 'This token was not accepted. Please check that it is complete, or ask your hosting provider for a new one.';
+            return Lang::t('This token was not accepted. Please check that it is complete, or ask your hosting provider for a new one.');
         }
         if ($kind === GatewayException::KIND_UNAVAILABLE) {
-            return 'The certificate service is temporarily unavailable. Nothing was lost; it will be tried again automatically.';
+            return Lang::t('The certificate service is temporarily unavailable. Nothing was lost; it will be tried again automatically.');
         }
         $message = self::clean($gatewayMessage);
         if ($message === '') {
-            return 'The certificate service could not process the request (code ' . $httpCode . ').';
+            return Lang::t('The certificate service could not process the request (code {code}).', ['code' => $httpCode]);
         }
 
         return $message . '.';

@@ -155,6 +155,8 @@ try {
             $log    = new ActivityLog($store()->directory());
             $client = new Client(new CurlTransport(), $mode, $log->gateway(...));
             $uapi   = new UapiCli();
+            // alert e-mails and saved messages in the account's language, as on its pages
+            \SslPlugin\I18n\Lang::fromAccount($uapi);
             $files  = $store();
             $keys   = new KeyService($uapi, Config::load()->brandName() !== '' ? Config::load()->brandName() : 'SSL plugin');
             $sites  = new AccountDomains($uapi);

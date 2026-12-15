@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SslPlugin\Order;
 
+use SslPlugin\I18n\Lang;
 use SslPlugin\Gateway\Client;
 use SslPlugin\Gateway\GatewayException;
 use SslPlugin\Gateway\Token;
@@ -39,10 +40,10 @@ final class Enroller
         $trace  = TraceId::current();
         $record = $this->change($recordId, static function (Record $r) use ($request, $trace): void {
             if ($r->stage !== Snapshot::STAGE_NEW) {
-                throw new EnrollException('This certificate is already set up.');
+                throw new EnrollException(Lang::t('This certificate is already set up.'));
             }
             if ($r->operation !== null && ($r->operation['name'] ?? '') === self::OPERATION && time() - (int)($r->operation['started_at'] ?? 0) < 300) {
-                throw new EnrollException('This certificate is being set up right now. Please wait a few minutes before trying again.');
+                throw new EnrollException(Lang::t('This certificate is being set up right now. Please wait a few minutes before trying again.'));
             }
             $r->begin(self::OPERATION, $trace, ['names' => $request->names(), 'key_type' => $request->keyType]);
             $r->lastError = '';
@@ -59,7 +60,7 @@ final class Enroller
             $csr = LocalCsr::build($this->keys->keyText($key['id']), $request->commonName);
         } catch (PanelException $e) {
             $this->change($recordId, static fn (Record $r) => $r->finish());
-            throw new EnrollException(PanelName::get() . ' could not create the private key for this certificate. ' . $e->getMessage(), $trace);
+            throw new EnrollException(Lang::t('{panel} could not create the private key for this certificate.', ['panel' => PanelName::get()]) . ' ' . $e->getMessage(), $trace);
         }
 
         // 2. the order
@@ -71,7 +72,7 @@ final class Enroller
                 if ($e->kind === GatewayException::KIND_NO_ANSWER) {
                     // sent, no answer, and a second look could not tell: the step stays open and is checked later
                     throw new EnrollException(
-                        'The order was sent, but no confirmation came back. Please do not send it again: open this certificate in a few minutes to see whether it was placed.',
+                        Lang::t('The order was sent, but no confirmation came back. Please do not send it again: open this certificate in a few minutes to see whether it was placed.'),
                         $trace,
                         true,
                     );
@@ -83,7 +84,7 @@ final class Enroller
         } catch (\UnexpectedValueException $e) {
             $snapshot = $this->lookAgain($token);
             if ($snapshot === null) {
-                throw new EnrollException('The order was sent, but the answer could not be read. Open this certificate in a few minutes to see whether it was placed.', $trace, true);
+                throw new EnrollException(Lang::t('The order was sent, but the answer could not be read. Open this certificate in a few minutes to see whether it was placed.'), $trace, true);
             }
         }
 
@@ -150,7 +151,7 @@ final class Enroller
         return $this->store->update(static function (StoreData $data) use ($recordId, $change): Record {
             $record = $data->get($recordId);
             if ($record === null) {
-                throw new EnrollException('That certificate is no longer on your list.');
+                throw new EnrollException(Lang::t('That certificate is no longer on your list.'));
             }
             $change($record);
             $data->put($record);

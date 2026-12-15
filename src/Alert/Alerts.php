@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SslPlugin\Alert;
 
+use SslPlugin\I18n\Lang;
 use SslPlugin\Config;
 use SslPlugin\Order\Renewal;
 use SslPlugin\Order\Snapshot;
@@ -136,9 +137,9 @@ final class Alerts
         };
 
         if ($moved) {
-            $add('moved:' . substr(hash('sha256', $data->serverId), 0, 12), 'Your certificates are waiting for you after the move', [
-                'This hosting account was moved from another server. Your certificates came along, but nothing is checked, replaced or installed for them until you confirm that this server should look after them.',
-                'Open the certificates page and press "Manage them on this server". If the old server still runs this account, leave it to the old one.',
+            $add('moved:' . substr(hash('sha256', $data->serverId), 0, 12), Lang::t('Your certificates are waiting for you after the move'), [
+                Lang::t('This hosting account was moved from another server. Your certificates came along, but nothing is checked, replaced or installed for them until you confirm that this server should look after them.'),
+                Lang::t('Open the certificates page and press "Manage them on this server". If the old server still runs this account, leave it to the old one.'),
             ]);
 
             return $out;
@@ -151,9 +152,9 @@ final class Alerts
 
         if ($record->stage === Snapshot::STAGE_ENDED) {
             if ($installed && !($record->orderEndsAt > 0 && $now >= $record->orderEndsAt - Renewal::SLACK)) {
-                $add('cancelled', 'The certificate order for ' . $name . ' was cancelled', [
-                    'The order behind the certificate of ' . $name . ' was cancelled or revoked. The certificate can no longer be replaced and may stop working; visitors then see a security warning.',
-                    'Please contact your hosting provider, or add a new token on the certificates page.',
+                $add('cancelled', Lang::t('The certificate order for {name} was cancelled', ['name' => $name]), [
+                    Lang::t('The order behind the certificate of {name} was cancelled or revoked. The certificate can no longer be replaced and may stop working; visitors then see a security warning.', ['name' => $name]),
+                    Lang::t('Please contact your hosting provider, or add a new token on the certificates page.'),
                 ]);
             }
         }
@@ -164,34 +165,42 @@ final class Alerts
             $ends = View::date($record->orderEndsAt);
             $days = max(0, (int)Renewal::daysLeft($record, $now));
             $add('ends:' . $level . ':' . $record->orderEndsAt,
-                $level === Renewal::LEVEL_ENDED ? 'The certificate order for ' . $name . ' has ended' : 'Renew the certificate for ' . $name . ': the order ends ' . ($days === 0 ? 'today' : 'in ' . $days . ($days === 1 ? ' day' : ' days')),
+                match (true) {
+                    $level === Renewal::LEVEL_ENDED => Lang::t('The certificate order for {name} has ended', ['name' => $name]),
+                    $days === 0                     => Lang::t('Renew the certificate for {name}: the order ends today', ['name' => $name]),
+                    $days === 1                     => Lang::t('Renew the certificate for {name}: the order ends in 1 day', ['name' => $name]),
+                    default                         => Lang::t('Renew the certificate for {name}: the order ends in {n} days', ['name' => $name, 'n' => $days]),
+                },
                 [
-                    $level === Renewal::LEVEL_ENDED
-                        ? 'The order behind the certificate of ' . $name . ' ended on ' . $ends . '. The certificate can no longer be replaced' . ($expires > 0 ? ' and expires on ' . View::date($expires) : '') . '. After that visitors see a security warning.'
-                        : 'The order behind the certificate of ' . $name . ' ends on ' . $ends . '. Until then the certificate is replaced for you. After that day it cannot be replaced any more, and visitors see a security warning once it expires' . ($expires > 0 ? ' (' . View::date($expires) . ')' : '') . '.',
-                    'Renew the order with your hosting provider. You receive a new token: add it on the page of this certificate ("I have a new token") and the new certificate is set up with the same settings.',
+                    match (true) {
+                        $level === Renewal::LEVEL_ENDED && $expires > 0 => Lang::t('The order behind the certificate of {name} ended on {date}. The certificate can no longer be replaced and expires on {expires}. After that visitors see a security warning.', ['name' => $name, 'date' => $ends, 'expires' => View::date($expires)]),
+                        $level === Renewal::LEVEL_ENDED                 => Lang::t('The order behind the certificate of {name} ended on {date}. The certificate can no longer be replaced. After that visitors see a security warning.', ['name' => $name, 'date' => $ends]),
+                        $expires > 0                                    => Lang::t('The order behind the certificate of {name} ends on {date}. Until then the certificate is replaced for you. After that day it cannot be replaced any more, and visitors see a security warning once it expires ({expires}).', ['name' => $name, 'date' => $ends, 'expires' => View::date($expires)]),
+                        default                                         => Lang::t('The order behind the certificate of {name} ends on {date}. Until then the certificate is replaced for you. After that day it cannot be replaced any more, and visitors see a security warning once it expires.', ['name' => $name, 'date' => $ends]),
+                    },
+                    Lang::t('Renew the order with your hosting provider. You receive a new token: add it on the page of this certificate ("I have a new token") and the new certificate is set up with the same settings.'),
                     '{renewal}',
                 ]);
         }
 
         if ($record->foreign !== null && $record->manage !== 'elsewhere' && $record->stage === Snapshot::STAGE_ISSUED) {
-            $add('decision:' . (int)($record->foreign['seen_at'] ?? 0), 'The certificate for ' . $name . ' needs your decision', [
-                'A newer certificate was issued for ' . $name . ' somewhere else, with a private key this server does not have (for example in your provider\'s client area or on another server). Nothing was changed on your website.',
-                'Open the page of this certificate and choose: take it over on this server, upload the private key, or leave it to the other system.',
+            $add('decision:' . (int)($record->foreign['seen_at'] ?? 0), Lang::t('The certificate for {name} needs your decision', ['name' => $name]), [
+                Lang::t('A newer certificate was issued for {name} somewhere else, with a private key this server does not have (for example in your provider\'s client area or on another server). Nothing was changed on your website.', ['name' => $name]),
+                Lang::t('Open the page of this certificate and choose: take it over on this server, upload the private key, or leave it to the other system.'),
             ]);
         } elseif ($record->lastError !== '' && $record->problemSince > 0 && $now - $record->problemSince >= self::PROBLEM_AFTER) {
-            $add('problem:' . $record->problemSince, 'The certificate for ' . $name . ' needs attention', [
-                'We could not finish the work on the certificate of ' . $name . ', and trying again has not helped so far:',
+            $add('problem:' . $record->problemSince, Lang::t('The certificate for {name} needs attention', ['name' => $name]), [
+                Lang::t('We could not finish the work on the certificate of {name}, and trying again has not helped so far:', ['name' => $name]),
                 $record->lastError,
                 $installed && $expires > $now
-                    ? 'Your website keeps using its current certificate (valid until ' . View::date($expires) . '). We keep trying; open the page of this certificate to see the details.'
-                    : 'We keep trying; open the page of this certificate to see the details.',
+                    ? Lang::t('Your website keeps using its current certificate (valid until {date}). We keep trying; open the page of this certificate to see the details.', ['date' => View::date($expires)])
+                    : Lang::t('We keep trying; open the page of this certificate to see the details.'),
             ]);
         } elseif ($record->stage === Snapshot::STAGE_PENDING && $record->pendingSince > 0 && $now - $record->pendingSince >= self::STUCK_AFTER) {
-            $add('stuck:' . $record->pendingSince, 'The certificate for ' . $name . ' is still waiting for validation', [
-                'The certificate authority has not yet confirmed that ' . $name . ' is yours. This usually takes minutes; it has now been more than a day, so something probably has to be done by hand: a DNS record to add, a file that cannot be reached from outside, or an approval e-mail to answer.',
-                'Open the page of this certificate: it shows for each name what is missing.',
-                $installed && $expires > $now ? 'Your website keeps using its current certificate (valid until ' . View::date($expires) . ').' : '',
+            $add('stuck:' . $record->pendingSince, Lang::t('The certificate for {name} is still waiting for validation', ['name' => $name]), [
+                Lang::t('The certificate authority has not yet confirmed that {name} is yours. This usually takes minutes; it has now been more than a day, so something probably has to be done by hand: a DNS record to add, a file that cannot be reached from outside, or an approval e-mail to answer.', ['name' => $name]),
+                Lang::t('Open the page of this certificate: it shows for each name what is missing.'),
+                $installed && $expires > $now ? Lang::t('Your website keeps using its current certificate (valid until {date}).', ['date' => View::date($expires)]) : '',
             ]);
         }
 
@@ -199,17 +208,19 @@ final class Alerts
             $mailed = array_filter(is_array($record->mailed) ? $record->mailed : [], 'is_array');
             if ($mailed !== []) {
                 $to = array_values(array_unique(array_map(static fn (array $m): string => (string)($m['to'] ?? ''), $mailed)));
-                $add('tomail:' . min(array_map(static fn (array $m): int => (int)($m['at'] ?? 0), $mailed)), 'The certificate for ' . $name . ' now waits for an approval e-mail', [
-                    'The DNS record that proves ' . (count($mailed) === 1 ? (string)array_key_first($mailed) . ' is' : implode(', ', array_keys($mailed)) . ' are') . ' yours has not been confirmed by the certificate authority in time. To get the certificate issued, the way was changed to an approval e-mail.',
-                    'The e-mail went to ' . implode(', ', $to) . '. Open it and click the link in it.',
-                    'No such mailbox, or you prefer the DNS record? Open the page of this certificate and choose "Use another way to prove this name": another address, a file or the DNS record again.',
+                $add('tomail:' . min(array_map(static fn (array $m): int => (int)($m['at'] ?? 0), $mailed)), Lang::t('The certificate for {name} now waits for an approval e-mail', ['name' => $name]), [
+                    count($mailed) === 1
+                        ? Lang::t('The DNS record that proves {names} is yours has not been confirmed by the certificate authority in time. To get the certificate issued, the way was changed to an approval e-mail.', ['names' => (string)array_key_first($mailed)])
+                        : Lang::t('The DNS records that prove {names} are yours have not been confirmed by the certificate authority in time. To get the certificate issued, the way was changed to an approval e-mail.', ['names' => implode(', ', array_keys($mailed))]),
+                    Lang::t('The e-mail went to {address}. Open it and click the link in it.', ['address' => implode(', ', $to)]),
+                    Lang::t('No such mailbox, or you prefer the DNS record? Open the page of this certificate and choose "Use another way to prove this name": another address, a file or the DNS record again.'),
                 ]);
             }
             $slow = array_filter(is_array($record->waits) ? $record->waits : [], static fn (mixed $w): bool => is_array($w) && ($w['method'] ?? '') === 'http' && $now - (int)($w['since'] ?? $now) >= self::FILE_SLOW_AFTER);
             if ($slow !== [] && $now - $record->pendingSince < self::STUCK_AFTER) {
-                $add('slow:' . min(array_map(static fn (array $w): int => (int)($w['since'] ?? 0), $slow)), 'The certificate for ' . $name . ' is waiting longer than usual', [
-                    'The validation file for ' . implode(', ', array_keys($slow)) . ' has not been accepted by the certificate authority yet. This usually takes minutes. The domain may point to another server, or a redirect, a proxy or a firewall keeps the file from being read.',
-                    'You can prove the name another way: open the page of this certificate and choose "Use another way to prove this name", then a DNS record or an approval e-mail.',
+                $add('slow:' . min(array_map(static fn (array $w): int => (int)($w['since'] ?? 0), $slow)), Lang::t('The certificate for {name} is waiting longer than usual', ['name' => $name]), [
+                    Lang::t('The validation file for {names} has not been accepted by the certificate authority yet. This usually takes minutes. The domain may point to another server, or a redirect, a proxy or a firewall keeps the file from being read.', ['names' => implode(', ', array_keys($slow))]),
+                    Lang::t('You can prove the name another way: open the page of this certificate and choose "Use another way to prove this name", then a DNS record or an approval e-mail.'),
                 ]);
             }
         }
@@ -217,12 +228,12 @@ final class Alerts
         // about to expire with nothing on the way; the last certificate of an order is covered by the renewal mails
         if ($installed && $record->stage !== Snapshot::STAGE_ENDED && !Renewal::lastCertificate($record) && $expires > 0 && $expires - $now <= self::EXPIRY_DAYS * 86400) {
             $gone = $expires <= $now;
-            $add(($gone ? 'expired:' : 'expires:') . $expires, $gone ? 'The certificate for ' . $name . ' has expired' : 'The certificate for ' . $name . ' expires on ' . View::date($expires), [
+            $add(($gone ? 'expired:' : 'expires:') . $expires, $gone ? Lang::t('The certificate for {name} has expired', ['name' => $name]) : Lang::t('The certificate for {name} expires on {date}', ['name' => $name, 'date' => View::date($expires)]), [
                 $gone
-                    ? 'The certificate of ' . $name . ' expired on ' . View::date($expires) . ' and no new one could be installed. Visitors now see a security warning.'
-                    : 'The certificate of ' . $name . ' expires on ' . View::date($expires) . ' and its replacement is not installed yet.',
-                $record->lastError !== '' ? 'What stands in the way: ' . $record->lastError : ($record->manage === 'elsewhere' ? 'Another system replaces this certificate; a new version is installed here once its private key is in ' . \SslPlugin\Panel\PanelName::get() . '.' : ''),
-                'Please open the page of this certificate.',
+                    ? Lang::t('The certificate of {name} expired on {date} and no new one could be installed. Visitors now see a security warning.', ['name' => $name, 'date' => View::date($expires)])
+                    : Lang::t('The certificate of {name} expires on {date} and its replacement is not installed yet.', ['name' => $name, 'date' => View::date($expires)]),
+                $record->lastError !== '' ? Lang::t('What stands in the way: {reason}', ['reason' => $record->lastError]) : ($record->manage === 'elsewhere' ? Lang::t('Another system replaces this certificate; a new version is installed here once its private key is in {panel}.', ['panel' => \SslPlugin\Panel\PanelName::get()]) : ''),
+                Lang::t('Please open the page of this certificate.'),
             ]);
         }
 
@@ -267,15 +278,15 @@ final class Alerts
         $lines = [];
         foreach ($message['lines'] as $line) {
             if ($line === '{renewal}') {
-                $line = $this->config->renewalUrl() !== '' ? 'Renew here: ' . $this->config->renewalUrl() : '';
+                $line = $this->config->renewalUrl() !== '' ? Lang::t('Renew here: {url}', ['url' => $this->config->renewalUrl()]) : '';
             }
             if ($line !== '') {
                 $lines[] = wordwrap($line, 76, "\n", false);
             }
         }
-        $lines[] = wordwrap('To see the details, log in to ' . \SslPlugin\Panel\PanelName::get() . ' and open "SSL Certificates".' . ($this->config->supportUrl() !== '' ? ' Need help? ' . $this->config->supportUrl() : ''), 76, "\n", false);
+        $lines[] = wordwrap(Lang::t('To see the details, log in to {panel} and open "SSL Certificates".', ['panel' => \SslPlugin\Panel\PanelName::get()]) . ($this->config->supportUrl() !== '' ? ' ' . Lang::t('Need help? {url}', ['url' => $this->config->supportUrl()]) : ''), 76, "\n", false);
         $brand   = $this->config->brandName();
-        $lines[] = wordwrap('This message was sent automatically' . ($brand !== '' ? ' by ' . $brand : '') . ' because a certificate of your hosting account needs your attention.', 76, "\n", false);
+        $lines[] = wordwrap($brand !== '' ? Lang::t('This message was sent automatically by {brand} because a certificate of your hosting account needs your attention.', ['brand' => $brand]) : Lang::t('This message was sent automatically because a certificate of your hosting account needs your attention.'), 76, "\n", false);
 
         return implode("\n\n", $lines);
     }

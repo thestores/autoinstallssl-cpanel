@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace SslPlugin\Cpanel;
 
+use SslPlugin\I18n\Lang;
+
 /**
  * The organisation fields of a certificate request. cPanel refuses to build a CSR without country, state,
  * city and organisation. For domain-validated certificates the CA ignores them; for OV / EV they must be real.
@@ -21,7 +23,7 @@ final class CsrSubject
     {
         $country = strtoupper(trim($country));
         if (!preg_match('/^[A-Z]{2}$/', $country)) {
-            throw new \InvalidArgumentException('Please choose a country.');
+            throw new \InvalidArgumentException(Lang::t('Please choose a country.'));
         }
         $this->country      = $country;
         $this->state        = self::text($state, 'state or province');
@@ -30,7 +32,7 @@ final class CsrSubject
         $this->unit         = $unit === '' ? '' : self::text($unit, 'department');
         $email              = trim($email);
         if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
-            throw new \InvalidArgumentException('The e-mail address is not valid.');
+            throw new \InvalidArgumentException(Lang::t('The e-mail address is not valid.'));
         }
         $this->email = $email;
     }
@@ -53,7 +55,7 @@ final class CsrSubject
         // control characters out, runs of spaces to one; X.509 limits these fields to 64 (state: 128) characters
         $value = trim((string)preg_replace('/\s+/u', ' ', (string)preg_replace('/[\x00-\x1F\x7F]/u', ' ', $value)));
         if (mb_strlen($value) < 2) {
-            throw new \InvalidArgumentException('Please enter the ' . $what . '.');
+            throw new \InvalidArgumentException(Lang::t('Please enter the {what}.', ['what' => $what]));
         }
 
         return mb_substr($value, 0, 64);

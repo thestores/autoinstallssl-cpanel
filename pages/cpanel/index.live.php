@@ -16,6 +16,7 @@ use SslPlugin\Cpanel\PageFrame;
 use SslPlugin\Cpanel\UapiLive;
 use SslPlugin\Gateway\Client;
 use SslPlugin\Gateway\CurlTransport;
+use SslPlugin\I18n\Lang;
 use SslPlugin\Store\AccountStore;
 use SslPlugin\Store\ServerId;
 use SslPlugin\Support\ActivityLog;
@@ -25,10 +26,12 @@ use SslPlugin\Web\CpanelApp;
 use SslPlugin\Web\FormGuard;
 
 $cpanel = new CPANEL();
+$uapi   = new UapiLive($cpanel);
+Lang::fromAccount($uapi); // CP-24: the pages speak the account's cPanel language where a translation exists
 $config = Config::load();
 $guard  = FormGuard::fromEnvironment();
 $view   = new View('/usr/local/cpanel/3rdparty/sslplugin/templates', ['self' => CpanelApp::SELF, 'guard' => $guard]);
-$frame  = new PageFrame($cpanel, 'SSL Certificates', 'sslplugin', dirname(__DIR__));
+$frame  = new PageFrame($cpanel, Lang::t('SSL Certificates'), 'sslplugin', dirname(__DIR__));
 $log    = null;
 
 try {
@@ -41,7 +44,7 @@ try {
         $config,
         $guard,
         $view,
-        new UapiLive($cpanel),
+        $uapi,
         \SslPlugin\Cpanel\WebLook::fetch(...),
     );
     // a download is sent instead of a page: no cPanel frame around it, never kept by the browser or anything between
@@ -62,7 +65,7 @@ try {
     // never a blank page or a PHP error for the customer; the detail goes to cPanel's error log
     error_log('sslplugin: ' . get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
     $log?->note('error', 'A page could not be shown (' . get_class($e) . ' in ' . basename($e->getFile()) . ':' . $e->getLine() . ')');
-    $content = $view->render('cpanel/problem', ['title' => 'Something went wrong', 'text' => 'The page could not be shown.', 'code' => 'PAGE']);
+    $content = $view->render('cpanel/problem', ['title' => Lang::t('Something went wrong'), 'text' => Lang::t('The page could not be shown.'), 'code' => 'PAGE']);
 }
 
 // the stylesheet's address changes whenever the file does, so browsers never show a new page with an old look
@@ -83,7 +86,7 @@ print $frame->header();
 <?php endif; ?>
 <?= $content ?>
 <?php if ($help !== ''): ?>
-    <p class="sp-small sp-muted sp-foot">Need help? <a href="<?= View::e($help) ?>" target="_blank" rel="noopener noreferrer">Contact support</a></p>
+    <p class="sp-small sp-muted sp-foot"><?= View::e(Lang::t('Need help?')) ?> <a href="<?= View::e($help) ?>" target="_blank" rel="noopener noreferrer"><?= View::e(Lang::t('Contact support')) ?></a></p>
 <?php endif; ?>
 </div>
 <script src="assets/sslplugin.js?v=<?= View::e(rawurlencode(Version::current() . '-' . $stamp)) ?>" defer></script>

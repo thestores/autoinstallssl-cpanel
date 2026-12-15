@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SslPlugin\Order;
 
+use SslPlugin\I18n\Lang;
 use SslPlugin\Gateway\Client;
 use SslPlugin\Gateway\GatewayException;
 use SslPlugin\Gateway\Token;
@@ -106,13 +107,13 @@ final class Prover
                 $row['state'] = self::STATE_EMAIL;
                 $row['email'] = $domain->email;
                 if (isset($mailed[$domain->name]) && ($domain->email === '' || $domain->email === ($mailed[$domain->name]['to'] ?? ''))) {
-                    $row['note'] = self::CHANGED_NOTE;
+                    $row['note'] = Lang::t(self::CHANGED_NOTE);
                 }
             } elseif ($domain->method === DomainState::METHOD_DNS && $fallback && ($to = $this->toEmail($record, $domain, $waits, $mailed, $now)) !== '') {
                 $row['method'] = DomainState::METHOD_EMAIL;
                 $row['state']  = self::STATE_EMAIL;
                 $row['email']  = $to;
-                $row['note']   = self::CHANGED_NOTE;
+                $row['note']   = Lang::t(self::CHANGED_NOTE);
             } elseif ($domain->method === DomainState::METHOD_DNS) {
                 $proof = $this->dnsProof($domain, $row);
                 $fresh = $this->remember($proofs, $domain->name, $proof) || $fresh;
@@ -165,15 +166,15 @@ final class Prover
             if ($fallback && $now - $since < self::FIRST_RECHECK_AFTER) {
                 // the job comes back with its next run
             } elseif (!$fallback && $now - $since < self::BUTTON_AFTER) {
-                $note = 'The proof was put in place a moment ago. Please wait a minute before you ask for a check.';
+                $note = Lang::t('The proof was put in place a moment ago. Please wait a minute before you ask for a check.');
             } elseif ($now - $last < self::RECHECK_EVERY) {
-                $note = 'The certificate authority was asked to check ' . self::ago($now - $last) . '. After a check it does not look again for about an hour, so please try again later.';
+                $note = Lang::t('The certificate authority was asked to check {when}. After a check it does not look again for about an hour, so please try again later.', ['when' => self::ago($now - $last)]);
             } else {
                 try {
                     $this->client->recheckValidation(Token::parse($record->token), $open);
                     $asked = true;
                 } catch (GatewayException $e) {
-                    $note = 'The certificate authority could not be asked to check right now. It also checks on its own from time to time.';
+                    $note = Lang::t('The certificate authority could not be asked to check right now. It also checks on its own from time to time.');
                 }
                 $last = time();
             }
@@ -212,7 +213,7 @@ final class Prover
     {
         $minutes = intdiv(max(0, $seconds), 60);
 
-        return $minutes < 1 ? 'a moment ago' : ($minutes === 1 ? 'a minute ago' : $minutes . ' minutes ago');
+        return $minutes < 1 ? Lang::t('a moment ago') : ($minutes === 1 ? Lang::t('a minute ago') : Lang::t('{n} minutes ago', ['n' => $minutes]));
     }
 
     /** Takes away every proof the plugin placed for this certificate. Called once it is issued or the order has ended. */
@@ -292,7 +293,7 @@ final class Prover
         $owner       = str_starts_with($domain->name, '*.') ? null : $this->domains->owner($domain->name);
         if ($owner === null) {
             $row['state'] = self::STATE_MANUAL;
-            $row['note']  = 'This name is not a website of this account, so the file has to be placed where the website is hosted.';
+            $row['note']  = Lang::t('This name is not a website of this account, so the file has to be placed where the website is hosted.');
 
             return null;
         }
@@ -317,7 +318,7 @@ final class Prover
         }
         $seen = ($this->fetch)($row['file']['url']);
         if ($seen !== null && trim($seen) !== trim($domain->value)) {
-            $row['note'] = 'The file is in place, but the website does not show it at the address below. The domain may point to another server, or a redirect, a proxy or a rule in .htaccess hides the folder. A DNS record may work better: choose "Use another way".';
+            $row['note'] = Lang::t('The file is in place, but the website does not show it at the address below. The domain may point to another server, or a redirect, a proxy or a rule in .htaccess hides the folder. A DNS record may work better: choose "Use another way".');
         }
     }
 
@@ -338,7 +339,7 @@ final class Prover
         $authority = $this->domains->owner($domain->name) === null ? ['zone' => '', 'local' => false] : $this->dns->authority($base);
         if ($authority['zone'] === '' || !$authority['local']) {
             $row['state'] = self::STATE_MANUAL;
-            $row['note']  = 'The DNS of this domain is not kept on this server, so the record has to be added where the DNS is managed.';
+            $row['note']  = Lang::t('The DNS of this domain is not kept on this server, so the record has to be added where the DNS is managed.');
             if ($authority['zone'] !== '' && ($authority['mirror'] ?? false) === true) {
                 // other name servers answer, but the panel keeps a zone they may take their records from
                 try {
@@ -346,7 +347,7 @@ final class Prover
                 } catch (ProofException $e) {
                     return null;
                 }
-                $row['note'] = 'The record was added to the DNS zone on this server. Other name servers answer for this domain: if they do not take their records from this server, add the record where the DNS is managed too.';
+                $row['note'] = Lang::t('The record was added to the DNS zone on this server. Other name servers answer for this domain: if they do not take their records from this server, add the record where the DNS is managed too.');
 
                 return ['kind' => 'dns', 'zone' => $authority['zone'], 'host' => $host, 'type' => $type, 'value' => $domain->value];
             }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SslPlugin\Order;
 
+use SslPlugin\I18n\Lang;
 use SslPlugin\Gateway\Client;
 use SslPlugin\Gateway\Environment;
 use SslPlugin\Gateway\Token;
@@ -33,7 +34,7 @@ final class Redeemer
         $snapshot = Snapshot::fromGateway($this->client->details($token));
 
         if ($snapshot->stage === Snapshot::STAGE_ENDED) {
-            throw new RedeemException('This certificate order was cancelled or has ended. Please ask your hosting provider for a new token.');
+            throw new RedeemException(Lang::t('This certificate order was cancelled or has ended. Please ask your hosting provider for a new token.'));
         }
 
         return $this->store->update(function (StoreData $data) use ($token, $snapshot): array {

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace SslPlugin\Store;
 
+use SslPlugin\I18n\Lang;
+
 /**
  * The content of an account's store file while it is being read or changed.
  */
@@ -42,10 +44,10 @@ final class StoreData
     {
         $schema = (int)($data['schema'] ?? 0);
         if ($schema < 1) {
-            throw new StoreException('The certificate data of this account cannot be read (no version).', StoreException::CORRUPT);
+            throw new StoreException(Lang::t('The certificate data of this account cannot be read (no version).'), StoreException::CORRUPT);
         }
         if ($schema > self::SCHEMA) {
-            throw new StoreException('The certificate data of this account was written by a newer version of the plugin.', StoreException::NEWER);
+            throw new StoreException(Lang::t('The certificate data of this account was written by a newer version of the plugin.'), StoreException::NEWER);
         }
 
         $store = new self((string)($data['server_id'] ?? ''), $schema);
