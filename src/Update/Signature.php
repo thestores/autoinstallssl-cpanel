@@ -9,8 +9,9 @@ namespace SslPlugin\Update;
  *
  * cPanel's own PHP has no sodium extension, so the check goes through OpenSSL, which signs and verifies Ed25519
  * from PHP 8.4 on (cPanel 138 ships 8.4; tested 2026-12-09). A PHP without that but with sodium (DirectAdmin's
- * PHP 8.3 has it built in) checks through sodium instead. With neither the check is not available and the caller
- * must refuse the update: a release is never installed unchecked.
+ * PHP 8.3 has it built in) checks through sodium instead. With neither (older cPanel PHP) it falls back to a plain
+ * PHP check on bcmath (Ed25519). Without that too the check is not available and the caller must refuse the update:
+ * a release is never installed unchecked.
  *
  * Public keys and signatures travel as base64 of their raw bytes (32 and 64), the form the release tools print.
  * Several keys may be trusted at once, so a key can be replaced without breaking installed copies.
@@ -22,7 +23,7 @@ final class Signature
 
     public static function available(): bool
     {
-        return self::openssl() || self::sodium();
+        return self::openssl() || self::sodium() || Ed25519::available();
     }
 
     private static function openssl(): bool
@@ -44,23 +45,29 @@ final class Signature
     public static function verify(string $message, string $signature, array $trustedKeys): bool
     {
         if (!self::available()) {
-            throw new SignatureUnavailableException('Updates need PHP 8.4 or newer with OpenSSL, or PHP with sodium, to check the signature (this server runs PHP ' . PHP_VERSION . ' without either).');
+            throw new SignatureUnavailableException('Updates need PHP 8.4 or newer with OpenSSL, or PHP with sodium or bcmath, to check the signature (this server runs PHP ' . PHP_VERSION . ' without any of them).');
         }
         $raw = base64_decode(trim($signature), true);
         if ($raw === false || strlen($raw) !== 64) {
             return false;
         }
-        $openssl = self::openssl();
+        $way = self::openssl() ? 'openssl' : (self::sodium() ? 'sodium' : 'bcmath');
         foreach ($trustedKeys as $key) {
             $pem = self::pem((string)$key);
             if ($pem === null) {
                 continue;
             }
-            if ($openssl ? @openssl_verify($message, $raw, $pem, 0) === 1 : self::sodiumVerify($message, $raw, (string)base64_decode(trim((string)$key), true))) {
+            $public = (string)base64_decode(trim((string)$key), true);
+            $ok = match ($way) {
+                'openssl' => @openssl_verify($message, $raw, $pem, 0) === 1,
+                'sodium'  => self::sodiumVerify($message, $raw, $public),
+                default   => Ed25519::verify($message, $raw, $public),
+            };
+            if ($ok) {
                 return true;
             }
         }
-        while (openssl_error_string() !== false) {
+        while (function_exists('openssl_error_string') && openssl_error_string() !== false) {
             // clear OpenSSL's error queue so a refused check leaves nothing behind for later calls
         }
 

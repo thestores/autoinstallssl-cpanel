@@ -2,6 +2,10 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.32.0 – 2026-12-15
+- Updates can be checked on servers whose PHP has neither Ed25519 in OpenSSL (before PHP 8.4) nor sodium: the
+  signature is then checked in plain PHP (about 30 ms), so older cPanel versions can update themselves too.
+
 ## 0.31.1 – 2026-12-14
 - The certificate authority is no longer asked to check right after a proof is put in place. It looks on its own
   when the order is placed; after that the background job asks once the proof has been there for five minutes,

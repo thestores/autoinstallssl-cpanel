@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use SslPlugin\Update\Ed25519;
 use SslPlugin\Update\Signature;
 use SslPlugin\Update\TrustedKeys;
 
@@ -81,5 +82,39 @@ return [
         }
         [$key] = $keyPair();
         check(!Signature::verify('x', $sign($key, 'x'), TrustedKeys::KEYS), 'a signature of another key is refused');
+    },
+    'signature: plain PHP check (older cPanel PHP) passes the RFC 8032 vectors' => static function (): void {
+        check(Ed25519::available(), 'cPanel PHP has bcmath');
+        $vectors = [
+            ['d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a', '', 'e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b'],
+            ['3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c', '72', '92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00'],
+            ['fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025', 'af82', '6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a'],
+        ];
+        foreach ($vectors as $i => [$key, $msg, $sig]) {
+            [$key, $msg, $sig] = [hex2bin($key), (string)hex2bin($msg), hex2bin($sig)];
+            check(Ed25519::verify($msg, $sig, $key), 'vector ' . ($i + 1));
+            check(!Ed25519::verify($msg . 'x', $sig, $key), 'vector ' . ($i + 1) . ' with another message');
+            $bad = $sig;
+            $bad[40] = chr(ord($bad[40]) ^ 1);
+            check(!Ed25519::verify($msg, $bad, $key), 'vector ' . ($i + 1) . ' with a changed S');
+        }
+    },
+    'signature: plain PHP check agrees with OpenSSL and refuses malformed input' => static function () use ($keyPair, $sign): void {
+        if (PHP_VERSION_ID < 80400) {
+            return;
+        }
+        for ($i = 0; $i < 3; $i++) {
+            [$key, $public] = $keyPair();
+            $message = '{"product":"sslplugin","version":"1.' . $i . '.0","sha256":"' . hash('sha256', (string)$i) . '"}';
+            $sig = base64_decode($sign($key, $message));
+            check(Ed25519::verify($message, $sig, base64_decode($public)), 'OpenSSL signature ' . $i);
+            check(!Ed25519::verify(strrev($message), $sig, base64_decode($public)), 'OpenSSL signature ' . $i . ', other message');
+        }
+        [$key, $public] = $keyPair();
+        $sig = base64_decode($sign($key, 'm'));
+        check(!Ed25519::verify('m', substr($sig, 0, 32) . str_repeat("\xff", 32), base64_decode($public)), 'S above the group order');
+        check(!Ed25519::verify('m', $sig, str_repeat("\xff", 32)), 'key that is no point (y above p)');
+        check(!Ed25519::verify('m', $sig, 'short'), 'short key');
+        check(!Ed25519::verify('m', 'short', base64_decode($public)), 'short signature');
     },
 ];
