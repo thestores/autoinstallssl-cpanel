@@ -776,7 +776,7 @@ final class App
 
     private function prover(): Prover
     {
-        return new Prover($this->client, $this->store, $this->panel->domains(), $this->panel->proofFiles(), $this->panel->proofZones(), $this->fetch, $this->config);
+        return new Prover($this->client, $this->store, $this->panel->domains(), $this->panel->proofFiles(), $this->panel->proofZones(), $this->fetch, $this->config, $this->lookup ?? Prover::systemLookup());
     }
 
     /**

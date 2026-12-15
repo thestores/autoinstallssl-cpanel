@@ -36,8 +36,9 @@ Left to itself, the plugin picks the way that works:
 
 - **File**: a small file is placed on your website. Nothing to do.
 - **DNS record**: when your domain's DNS is on this server, the record is added for you. When your DNS is
-  somewhere else, the page shows the record; add it at your DNS provider and choose **Check again**. Wildcard
-  certificates are always proven this way.
+  somewhere else, the page shows the record; add it at your DNS provider and choose **Check again**. The
+  certificate authority is only asked to look once the record can be seen. Wildcard certificates are always
+  proven this way.
 - **Approval e-mail**: only when a DNS record is not confirmed in time. An e-mail goes to `admin@` your domain;
   open it and approve. The page tells you when this happened.
 

@@ -2,6 +2,11 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.35.0 – 2026-12-15
+- A DNS record (placed by the plugin or added by the customer) is looked up before the certificate authority is
+  asked to check it. While it cannot be seen yet nothing is asked: a check that finds nothing makes the
+  authority wait about an hour. The customer's *Check again* says so. After an hour it is asked anyway.
+
 ## 0.34.0 – 2026-12-15
 - An order that includes wildcard extra names now offers them: the order form and the Replace page list
   `*.domain` for each of the account's domains, up to the number the order includes, beside the plain extra

@@ -126,6 +126,9 @@ File and DNS record come first; an approval e-mail is only the fallback.
   redirect on.
 - **DNS record**: added to the domain's zone in cPanel when this server really answers for the domain.
   Otherwise the record is shown to the customer to add at their DNS provider. Wildcards are always proven by DNS.
+  Before the certificate authority is asked to look, the record is looked up through this server's resolver: a
+  check that finds nothing makes the authority wait about an hour. A record that is still not seen after an hour
+  is reported anyway, in case this server's resolver is wrong.
 - **Approval e-mail**: a DNS record that is not confirmed within the time set above is changed to an approval
   e-mail to `admin@` the domain, once per name. The customer is told by e-mail and on the page.
 

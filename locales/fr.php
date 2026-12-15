@@ -7,6 +7,8 @@ declare(strict_types=1);
  * Keep in step with the code: tests/LangTest.php fails on a missing or unused entry; tools/i18n.php fr lists them.
  */
 return [
+    'The DNS record for {name} cannot be seen yet. DNS changes can take a while to spread; we ask the certificate authority to check once it can be seen.' => 'L\'enregistrement DNS de {name} n\'est pas encore visible. Une modification DNS peut mettre un certain temps à se propager ; nous demandons une vérification à l\'autorité de certification dès qu\'il est visible.',
+    'The DNS records for {names} cannot be seen yet. DNS changes can take a while to spread; we ask the certificate authority to check once they can be seen.' => 'Les enregistrements DNS de {names} ne sont pas encore visibles. Une modification DNS peut mettre un certain temps à se propager ; nous demandons une vérification à l\'autorité de certification dès qu\'ils sont visibles.',
     'Extra wildcard names (up to {n})' => 'Noms wildcard supplémentaires (jusqu\'à {n})',
     'Your order also includes 1 extra wildcard name. It protects every subdomain of the domain and is always proven with a DNS record.' => 'Votre commande comprend aussi 1 nom wildcard supplémentaire. Il protège tous les sous-domaines du domaine et est toujours vérifié par un enregistrement DNS.',
     'Your order also includes {n} extra wildcard names. Each one protects every subdomain of its domain and is always proven with a DNS record.' => 'Votre commande comprend aussi {n} noms wildcard supplémentaires. Chacun protège tous les sous-domaines de son domaine et est toujours vérifié par un enregistrement DNS.',

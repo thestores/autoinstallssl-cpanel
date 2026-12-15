@@ -49,6 +49,11 @@ final class Prover
      * name added by a replacement) is asked for the same way once more by the background job, which brings it.
      */
     public const DETAILS_AFTER = 600;
+    /**
+     * A DNS record that cannot be seen yet is not reported to the authority: its check would find nothing and then
+     * hold the order for about an hour. After this long it is asked anyway (the server's own resolver may be wrong).
+     */
+    public const SPREAD_WAIT_MAX = 3600;
 
     /** true while the order is read again after such an ask, so it happens once per run */
     private bool $rereading = false;
@@ -76,7 +81,47 @@ final class Prover
         private readonly ?\Closure $fetch = null,
         /** the hosting provider's waiting times; without it the defaults below apply */
         private readonly ?\SslPlugin\Config $config = null,
+        /** @var (\Closure(string,int):array<int,array<string,mixed>>)|null DNS records of a name; null = DNS proofs are not looked up */
+        private readonly ?\Closure $lookup = null,
     ) {
+    }
+
+    /** @return \Closure(string,int):array<int,array<string,mixed>> the server's own resolver */
+    public static function systemLookup(): \Closure
+    {
+        return static function (string $name, int $type): array {
+            $rows = @dns_get_record($name, $type);
+
+            return is_array($rows) ? $rows : [];
+        };
+    }
+
+    /**
+     * Can the DNS record of this row be seen? True when it cannot be told (no lookup).
+     *
+     * @param array<string,mixed> $row
+     */
+    private function visible(array $row): bool
+    {
+        if ($this->lookup === null || !isset($row['dns']['host'], $row['dns']['type'], $row['dns']['value'])) {
+            return true;
+        }
+        $plain = static fn (string $v): string => strtolower(rtrim(trim($v), '.'));
+        $want  = (string)$row['dns']['value'];
+        $cname = strtoupper((string)$row['dns']['type']) === 'CNAME';
+        try {
+            $rows = ($this->lookup)(rtrim((string)$row['dns']['host'], '.'), $cname ? DNS_CNAME : DNS_TXT);
+        } catch (\Throwable $e) {
+            return true;
+        }
+        foreach ($rows as $r) {
+            if ($cname ? $plain((string)($r['target'] ?? '')) === $plain($want)
+                : (trim((string)($r['txt'] ?? '')) === trim($want) || in_array($want, array_map('strval', (array)($r['entries'] ?? [])), true))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -97,6 +142,7 @@ final class Prover
         $rows    = [];
         $fresh   = false;
         $open    = [];
+        $dnsRows = [];
         $reread  = false;
 
         foreach ($snapshot->domains as $domain) {
@@ -127,6 +173,9 @@ final class Prover
             }
             if ($row['state'] === self::STATE_PLACED || $row['state'] === self::STATE_MANUAL) {
                 $open[] = $domain->name;
+                if (isset($row['dns'])) {
+                    $dnsRows[$domain->name] = $row;
+                }
             }
             // since when this name has been waiting for a file or a DNS proof
             $way = $row['method'] === DomainState::METHOD_DNS ? 'dns' : ($row['method'] === DomainState::METHOD_HTTP || $row['method'] === DomainState::METHOD_HTTPS ? 'http' : '');
@@ -167,6 +216,11 @@ final class Prover
                 // the job comes back with its next run
             } elseif (!$fallback && $now - $since < self::BUTTON_AFTER) {
                 $note = Lang::t('The proof was put in place a moment ago. Please wait a minute before you ask for a check.');
+            } elseif (($hidden = $this->hidden($dnsRows, $proofs, $waits, $now)) !== []) {
+                // the job comes back with its next run; the customer is told what is not visible yet
+                $note = $fallback ? '' : (count($hidden) === 1
+                    ? Lang::t('The DNS record for {name} cannot be seen yet. DNS changes can take a while to spread; we ask the certificate authority to check once it can be seen.', ['name' => $hidden[0]])
+                    : Lang::t('The DNS records for {names} cannot be seen yet. DNS changes can take a while to spread; we ask the certificate authority to check once they can be seen.', ['names' => implode(', ', $hidden)]));
             } elseif ($now - $last < self::RECHECK_EVERY) {
                 $note = Lang::t('The certificate authority was asked to check {when}. After a check it does not look again for about an hour, so please try again later.', ['when' => self::ago($now - $last)]);
             } else {
@@ -207,6 +261,27 @@ final class Prover
         }
 
         return ['names' => $rows, 'asked' => $asked, 'note' => $note];
+    }
+
+    /**
+     * The names whose DNS record cannot be seen yet and has not waited SPREAD_WAIT_MAX.
+     *
+     * @param array<string,array<string,mixed>> $dnsRows
+     * @param array<string,array<string,mixed>> $proofs
+     * @param array<string,array<string,mixed>> $waits
+     * @return string[]
+     */
+    private function hidden(array $dnsRows, array $proofs, array $waits, int $now): array
+    {
+        $out = [];
+        foreach ($dnsRows as $name => $row) {
+            $since = max((int)($proofs[$name]['placed_at'] ?? 0), (int)($waits[$name]['since'] ?? 0));
+            if ($now - $since < self::SPREAD_WAIT_MAX && !$this->visible($row)) {
+                $out[] = $name;
+            }
+        }
+
+        return $out;
     }
 
     private static function ago(int $seconds): string

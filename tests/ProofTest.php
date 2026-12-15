@@ -306,4 +306,72 @@ return [
         same(null, $store->read()->get($id)->proofs);
         $prover->cleanup($id);
     },
+    'prover: a DNS record that cannot be seen yet is not reported to the authority; after an hour it is' => static function () use ($home, $uapi, $order, $dns, $token): void {
+        $dir       = $home();
+        $transport = new FakeTransport(new HttpResponse(204, ''));
+        $seen      = [];
+        $asked     = [];
+        $lookup    = static function (string $name, int $type) use (&$seen, &$asked): array {
+            $asked[] = [$name, $type];
+
+            return $seen;
+        };
+        $store  = new AccountStore($dir, 'server-a');
+        $record = Record::create();
+        $record->token = $token;
+        $record->stage = Snapshot::STAGE_PENDING;
+        $record->names = ['example.tld'];
+        $store->update(static fn (StoreData $d) => $d->put($record));
+        $id     = $record->id;
+        $u      = $uapi($dir);
+        $prover = new Prover(new Client($transport, new Environment(Environment::SANDBOX)), $store, new AccountDomains($u), new ProofFile($dir), new ProofDns($u), null, null, $lookup);
+        $ago    = static function (int $seconds) use ($store, $id): void {
+            $store->update(static function (StoreData $d) use ($id, $seconds): void {
+                $r = $d->get($id);
+                $r->proofs['example.tld']['placed_at'] = time() - $seconds;
+                $r->waits['example.tld']['since']      = time() - $seconds;
+                $d->put($r);
+            });
+        };
+
+        same('placed', $prover->prove($id, $order([$dns]))['names'][0]['state'], 'placed in the local zone');
+        $ago(Prover::FIRST_RECHECK_AFTER + 1);
+        $job = $prover->prove($id, $order([$dns]), true, true);
+        check(!$job['asked'] && $job['note'] === '' && $transport->sent === [], 'the job does not ask while the record cannot be seen');
+        same(['_abc.example.tld', DNS_CNAME], $asked[0] ?? null, 'the record itself is looked up');
+        $button = $prover->prove($id, $order([$dns]), true);
+        check(!$button['asked'] && str_contains($button['note'], 'The DNS record for example.tld cannot be seen yet'), 'the button says why');
+        same([], $transport->sent);
+
+        $seen = [['host' => '_abc.example.tld', 'type' => 'CNAME', 'target' => 'XYZ.ca-validation.tld.']];
+        check($prover->prove($id, $order([$dns]), true, true)['asked'], 'once it can be seen (case and final dot aside), the job asks');
+        same(1, count($transport->sent));
+
+        // a record that never shows up here: after SPREAD_WAIT_MAX the authority is asked anyway
+        $seen = [];
+        $store->update(static function (StoreData $d) use ($id): void {
+            $r = $d->get($id);
+            $r->recheckedAt = 0;
+            $d->put($r);
+        });
+        $ago(Prover::SPREAD_WAIT_MAX + 1);
+        check($prover->prove($id, $order([$dns]), true, true)['asked'], 'the server\'s own resolver may be wrong: asked after an hour');
+
+        // a TXT record is matched by its text
+        $txt = ['name' => 'example.tld', 'method' => 'dns', 'approved' => false, 'validation' => ['host' => '_dnsauth', 'type' => 'TXT', 'value' => 'token-123']];
+        $store->update(static function (StoreData $d) use ($id): void {
+            $r = $d->get($id);
+            $r->recheckedAt = 0;
+            $r->proofs      = null;
+            $r->waits       = null;
+            $d->put($r);
+        });
+        $prover->prove($id, $order([$txt]));
+        $ago(Prover::FIRST_RECHECK_AFTER + 1);
+        $seen = [['host' => '_dnsauth.example.tld', 'type' => 'TXT', 'txt' => 'other', 'entries' => ['other']]];
+        check(!$prover->prove($id, $order([$txt]), true, true)['asked'], 'another TXT text does not count');
+        $seen = [['host' => '_dnsauth.example.tld', 'type' => 'TXT', 'txt' => 'token-123', 'entries' => ['token-123']]];
+        check($prover->prove($id, $order([$txt]), true, true)['asked'], 'the right text does');
+        same(DNS_TXT, end($asked)[1]);
+    },
 ];
