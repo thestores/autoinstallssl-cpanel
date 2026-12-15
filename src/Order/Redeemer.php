@@ -85,6 +85,9 @@ final class Redeemer
         if ($snapshot->san !== null) {
             $record->san = $snapshot->san;
         }
+        if ($snapshot->product !== null) {
+            $record->product = $snapshot->product;
+        }
         if ($snapshot->term > 0) {
             $record->termMonths = $snapshot->term;
         }

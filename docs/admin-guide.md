@@ -133,6 +133,9 @@ one for the test environment. *Save and try the credentials* tries each pair at 
   after 30 wrong tokens.
 - Without credentials, customers with such a token are told that you have not finished the setup yet; nothing is
   lost and everything is tried again once the credentials are saved.
+- With the credentials the server also reads your product list once a day (`relay/products-<mode>.json`, root only),
+  so the order form knows each product's rules: whether the main name may or must be a wildcard. Prices and
+  product names are not kept and never reach an account.
 - The 64-character tokens need nothing here.
 
 ## How a domain is proven

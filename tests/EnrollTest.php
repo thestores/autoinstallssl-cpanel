@@ -106,6 +106,22 @@ return [
         same('http', $r->methodFor('other.tld'));
         same(EnrollInputException::class, get_class(throws(EnrollInputException::class, static fn () => EnrollRequest::fromForm(['wildcard' => '1', 'proof' => 'http'] + $form, new AccountDomains($uapi())))));
     },
+    'form: the product decides whether the main name may or must be a wildcard (G2, TSS orders)' => static function () use ($uapi, $form): void {
+        $no   = ['validation' => 'DV', 'wildcard' => 'no', 'dcv' => ['http']];
+        $only = ['validation' => 'DV', 'wildcard' => 'only', 'dcv' => ['dns-txt']];
+        same(['example.tld'], EnrollRequest::fromForm(['wildcard' => '1'] + $form, new AccountDomains($uapi()), null, $no)->names(), 'not a wildcard product');
+        same(['*.example.tld'], EnrollRequest::fromForm($form, new AccountDomains($uapi()), null, $only)->names(), 'wildcard-only product');
+        same(['*.example.tld'], EnrollRequest::fromForm(['wildcard' => '1'] + $form, new AccountDomains($uapi()), null, ['wildcard' => 'yes'])->names(), 'the customer\'s choice');
+        same(['example.tld'], EnrollRequest::fromForm($form, new AccountDomains($uapi()), null, ['wildcard' => 'yes'])->names());
+    },
+    'snapshot: the product block the relay adds is read; without it nothing is known' => static function (): void {
+        $answer = ['order' => ['status' => 'pending'], 'items' => [['type' => 'certificate', 'product_id' => 'x', 'product' => ['validation' => 'ov', 'dcv' => ['email', 'DNS-TXT'], 'common_name' => ['wildcard_allowed' => true, 'single_allowed' => false]]]]];
+        same(['validation' => 'OV', 'wildcard' => 'only', 'dcv' => ['email', 'dns-txt']], Snapshot::fromGateway($answer)->product);
+        $answer['items'][0]['product']['common_name'] = ['wildcard_allowed' => false];
+        same('no', Snapshot::fromGateway($answer)->product['wildcard']);
+        unset($answer['items'][0]['product']);
+        same(null, Snapshot::fromGateway($answer)->product);
+    },
     'form: names outside the account and bad contact details are refused, each on its field' => static function () use ($uapi, $form): void {
         $e = throws(EnrollInputException::class, static fn () => EnrollRequest::fromForm(
             ['domain' => 'evil.tld', 'more' => ['also-evil.tld'], 'email' => 'nope', 'phone' => '12', 'first_name' => '', 'key_type' => 'rsa-512', 'proof' => 'magic'] + $form,

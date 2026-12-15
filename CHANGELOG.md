@@ -2,6 +2,13 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.37.0 – 2026-12-15
+- For the 54-character tokens the order form now knows the product's own rules: a certificate that cannot be a
+  wildcard no longer offers one, and a wildcard-only certificate is a wildcard without asking. The root relay
+  reads the reseller's product list (at most once a day, cached root-only) and adds only validation type,
+  wildcard rules, proof methods and the most names to the order answer; no labels or prices. Orders with the
+  64-character tokens are unchanged (their product rules are still not readable with the token).
+
 ## 0.36.1 – 2026-12-15
 - The root relay for the 54-character tokens carries only the request fields the plugin itself sends (and, inside
   them, only names, validation methods and the two contacts). With the reseller's credentials attached the

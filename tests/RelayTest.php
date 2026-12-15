@@ -47,7 +47,7 @@ return [
     },
     'relay: token checked against the order, then the call goes out with the credentials' => static function () use ($tss, $creds, $order, $request, $dir): void {
         $d         = $dir();
-        $transport = new FakeTransport([$order($tss), new HttpResponse(200, '{"order":{"id":459497,"status":"pending","total_amount":16.05,"tax":1},"items":[{"id":459497,"token":"x","domains":[]}]}')]);
+        $transport = new FakeTransport([$order($tss), new HttpResponse(200, '{"order":{"id":459497,"status":"pending","total_amount":16.05,"tax":1},"items":[{"id":459497,"token":"x","domains":[]}]}')]);  // no product_id: no list read
         $answer    = (new Relay($transport, new Environment(), $creds, $d))->handle('alice', $request($tss));
         same(200, $answer['status']);
         same(2, count($transport->sent), 'one look to confirm the token, then the call');
@@ -129,6 +129,33 @@ return [
         $payload   = (string)json_encode(['method' => 'GET', 'token' => $tss, 'suffix' => '', 'headers' => ["Accept: application/json\n", "X-Trace-Id: abababababababab\nAuthorization: TSS 1:evil"], 'body' => null]);
         (new Relay($transport, new Environment(), $creds, $dir()))->handle('alice', $payload);
         check(!str_contains(implode('|', $transport->sent[1]['headers']), "\n"), 'no header with a line break');
+    },
+    'relay: an order answer gets the product\'s rules, from a list read once a day, without prices' => static function () use ($tss, $creds, $order, $request, $dir): void {
+        $d        = $dir();
+        $products = new HttpResponse(200, (string)json_encode([
+            ['id' => 'positivemdcssl', 'label' => 'Brand X', 'category' => 'tls', 'validation' => 'DV', 'brand' => 'B', 'dcv' => ['email', 'http'], 'prices' => [['price' => 9.99]],
+             'common_name' => ['wildcard_allowed' => false, 'single_allowed' => true], 'san' => ['max' => 997, 'wildcard_allowed' => false]],
+            ['id' => 'cg_basic', 'category' => 'backup'],
+        ]));
+        $transport = new FakeTransport([$order($tss), $order($tss), $products]);
+        $answer    = (new Relay($transport, new Environment(), $creds, $d))->handle('alice', $request($tss));
+        $item      = json_decode($answer['body'], true)['items'][0];
+        same('DV', $item['product']['validation']);
+        same(false, $item['product']['common_name']['wildcard_allowed']);
+        same(997, $item['product']['san']['max']);
+        check(!str_contains($answer['body'], '9.99') && !str_contains($answer['body'], 'Brand X'), 'no price, no label');
+        same('https://my.gogetssl.com/whmcs/v2/products', $transport->sent[2]['url']);
+        check(str_contains(implode('|', $transport->sent[2]['headers']), 'Authorization: TSS 12345678:'), 'list read with the credentials');
+
+        $transport = new FakeTransport(new HttpResponse(200, (string)json_encode(['order' => ['status' => 'active'], 'items' => [['id' => 459497, 'product_id' => 'positivemdcssl']]])));
+        $answer    = (new Relay($transport, new Environment(), $creds, $d))->handle('alice', $request($tss));
+        same(1, count($transport->sent), 'list and order confirmation remembered');
+        same('DV', json_decode($answer['body'], true)['items'][0]['product']['validation']);
+
+        $transport = new FakeTransport([$order($tss), $order($tss), new TransportException('down', false)]);
+        $answer    = (new Relay($transport, new Environment(), $creds, $dir()))->handle('alice', $request($tss));
+        same(200, $answer['status'], 'no list: the answer stays as it is');
+        check(!isset(json_decode($answer['body'], true)['items'][0]['product']), 'no product block');
     },
     'relay: no credentials, or refused ones, give the setup answer, never a token error' => static function () use ($tss, $creds, $order, $request, $dir): void {
         $transport = new FakeTransport(new HttpResponse(200, '{}'));

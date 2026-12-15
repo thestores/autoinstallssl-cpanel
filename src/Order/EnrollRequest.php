@@ -38,16 +38,18 @@ final class EnrollRequest
     /**
      * @param array<string,mixed> $form the posted fields
      * @param array<string,int>|null $san extra names the order includes {single, wildcard}; null = not known, not checked
+     * @param array<string,mixed>|null $product the product's rules (Snapshot::$product); null = not known, not checked
      * @throws EnrollInputException with a message per wrong field
      */
-    public static function fromForm(array $form, Domains $domains, ?array $san = null): self
+    public static function fromForm(array $form, Domains $domains, ?array $san = null, ?array $product = null): self
     {
         $text   = static fn (string $key): string => is_string($form[$key] ?? null) ? trim($form[$key]) : '';
         $errors = [];
 
         // the main name: one of the account's domains, optionally as a wildcard
         $domain   = strtolower($text('domain'));
-        $wildcard = $text('wildcard') === '1';
+        $rule     = (string)($product['wildcard'] ?? '');
+        $wildcard = $rule === 'only' || ($text('wildcard') === '1' && $rule !== 'no');
         $common   = '';
         if ($domain === '' || !in_array($domain, $domains->names(), true)) {
             $errors['domain'] = Lang::t('Please choose one of your domains.');

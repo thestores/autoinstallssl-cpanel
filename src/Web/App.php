@@ -343,6 +343,7 @@ final class App
             'keyTypes' => \SslPlugin\Panel\KeyTypes::ALL,
             'renewing' => '',
             'san'      => $record->san,
+            'product'  => $record->product,
         ];
         // on an order with extra names the www. address is one of them: ticked unless the customer unticks it
         $state['values']['www'] = (int)($record->san['single'] ?? 0) > 0 ? '1' : '';
@@ -368,7 +369,7 @@ final class App
             return $this->view->render('cpanel/configure', $state);
         }
         try {
-            $request = EnrollRequest::fromForm($post, $domains, $record->san);
+            $request = EnrollRequest::fromForm($post, $domains, $record->san, $record->product);
             // look at the names the way the certificate authority will, before anything is sent
             $notes = [];
             if ($this->fetch !== null) {

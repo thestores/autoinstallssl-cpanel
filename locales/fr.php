@@ -7,6 +7,8 @@ declare(strict_types=1);
  * Keep in step with the code: tests/LangTest.php fails on a missing or unused entry; tools/i18n.php fr lists them.
  */
 return [
+    'This certificate is a {wildcard}: it protects every subdomain of the chosen domain (*.domain). A wildcard is always proven with a DNS record.' => 'Ce certificat est un {wildcard} : il protège tous les sous-domaines du domaine choisi (*.domaine). Un wildcard est toujours vérifié par un enregistrement DNS.',
+    'Extra names, key type' => 'Noms supplémentaires, type de clé',
     'Your hosting provider has not finished setting up this kind of certificate on the server yet. It will be tried again automatically.' => 'Votre hébergeur n\'a pas encore terminé la configuration de ce type de certificat sur le serveur. Une nouvelle tentative sera faite automatiquement.',
     'The DNS record for {name} cannot be seen yet. DNS changes can take a while to spread; we ask the certificate authority to check once it can be seen.' => 'L\'enregistrement DNS de {name} n\'est pas encore visible. Une modification DNS peut mettre un certain temps à se propager ; nous demandons une vérification à l\'autorité de certification dès qu\'il est visible.',
     'The DNS records for {names} cannot be seen yet. DNS changes can take a while to spread; we ask the certificate authority to check once they can be seen.' => 'Les enregistrements DNS de {names} ne sont pas encore visibles. Une modification DNS peut mettre un certain temps à se propager ; nous demandons une vérification à l\'autorité de certification dès qu\'ils sont visibles.',

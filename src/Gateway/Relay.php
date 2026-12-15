@@ -20,7 +20,8 @@ use SslPlugin\Version;
  *    the plugin sends: with the credentials attached the Gateway might accept more), the account cannot name
  *    another order or another endpoint,
  *  - wrong tokens are counted per account and refused after MAX_FAILURES an hour,
- *  - the reseller's cost (order.total_amount, tax) and the token are taken out of every answer.
+ *  - the reseller's cost (order.total_amount, tax) and the token are taken out of every answer,
+ *  - an order answer gets the product's own rules from the reseller's product list (withProduct()).
  *
  * Answers look like the Gateway's own, so the account side handles them exactly as before. Two answers are the
  * relay's own: 503 {code: SETUP} when no credentials are saved or they are refused, and 401 {code: AUX-1} for a
@@ -32,6 +33,7 @@ final class Relay
     public const MAX_FAILURES = 30;
     public const VERIFY_TTL = 43200;
     public const MAX_BODY = 1048576;
+    public const PRODUCTS_TTL = 86400;
 
     /** method => allowed sub-paths: exactly the calls Client makes */
     private const CALLS = [
@@ -128,7 +130,71 @@ final class Relay
             return self::own(503, 'SETUP', 'The saved API credentials were not accepted.');
         }
 
-        return ['status' => $answer->status, 'body' => self::clean($answer->body)];
+        $body = self::clean($answer->body);
+        if ($method === 'GET' && $suffix === '' && $answer->status === 200) {
+            $body = $this->withProduct($body, $token, $mode, $header);
+        }
+
+        return ['status' => $answer->status, 'body' => $body];
+    }
+
+    /**
+     * Adds items[0].product to an order answer: what a token alone cannot read (G2) but the reseller's product list
+     * has: validation (DV / OV / EV), whether the main name may or must be a wildcard, the proof methods, the most
+     * names. No label, brand or price. The list is read with the credentials at most once a day; without it the
+     * answer stays as it is.
+     */
+    private function withProduct(string $body, Token $token, string $mode, string $header): string
+    {
+        $data = json_decode($body, true);
+        $id   = is_array($data) ? (string)($data['items'][0]['product_id'] ?? '') : '';
+        if ($id === '' || !is_array($data['items'][0])) {
+            return $body;
+        }
+        $product = $this->products($token, $mode, $header)[$id] ?? null;
+        if (!is_array($product)) {
+            return $body;
+        }
+        $data['items'][0]['product'] = $product;
+
+        return (string)json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    }
+
+    /** @return array<string,array<string,mixed>> product ID => the fields withProduct() passes on */
+    private function products(Token $token, string $mode, string $header): array
+    {
+        $cache = $this->readJson('products-' . $mode . '.json');
+        if (is_array($cache['list'] ?? null) && time() - (int)($cache['time'] ?? 0) < self::PRODUCTS_TTL) {
+            return $cache['list'];
+        }
+        try {
+            $answer = $this->transport->send('GET', $this->environment->baseUrl($token) . '/products', ['Accept: application/json', 'Authorization: ' . $header, 'User-Agent: cpanel-plugin/' . Version::current()], null, Client::READ_TIMEOUT);
+            $rows   = $answer->status === 200 ? json_decode($answer->body, true) : null;
+        } catch (TransportException) {
+            $rows = null;
+        }
+        if (!is_array($rows)) {
+            // keep what was known; try again in an hour, not on every call
+            $this->updateJson('products-' . $mode . '.json', static fn (array $old): array => ['time' => time() - self::PRODUCTS_TTL + 3600, 'list' => is_array($old['list'] ?? null) ? $old['list'] : []]);
+
+            return is_array($cache['list'] ?? null) ? $cache['list'] : [];
+        }
+        $list = [];
+        foreach ($rows as $row) {
+            if (!is_array($row) || !is_string($row['id'] ?? null) || ($row['category'] ?? 'tls') !== 'tls') {
+                continue;
+            }
+            $flag = static fn (mixed $v): ?bool => is_bool($v) ? $v : null;
+            $list[$row['id']] = [
+                'validation'  => strtoupper((string)($row['validation'] ?? '')),
+                'dcv'         => array_values(array_filter((array)($row['dcv'] ?? []), 'is_string')),
+                'common_name' => ['wildcard_allowed' => $flag($row['common_name']['wildcard_allowed'] ?? null), 'single_allowed' => $flag($row['common_name']['single_allowed'] ?? null)],
+                'san'         => ['max' => is_int($row['san']['max'] ?? null) ? $row['san']['max'] : null, 'wildcard_allowed' => $flag($row['san']['wildcard_allowed'] ?? null)],
+            ];
+        }
+        $this->updateJson('products-' . $mode . '.json', static fn (): array => ['time' => time(), 'list' => $list]);
+
+        return $list;
     }
 
     /** The relay's answer as the account side reads it (UapiBroker, RelayBroker) */
