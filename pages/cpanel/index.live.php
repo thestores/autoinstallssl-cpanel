@@ -40,7 +40,7 @@ try {
     $log     = new ActivityLog($store->directory());
     $app     = new CpanelApp(
         $store,
-        new Client(new CurlTransport(), $config->environment(), $log->gateway(...)),
+        new Client(new CurlTransport(), $config->environment(), $log->gateway(...), \SslPlugin\Gateway\RelayBroker::forProcess($uapi)),
         $config,
         $guard,
         $view,

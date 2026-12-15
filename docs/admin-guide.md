@@ -117,6 +117,24 @@ the scheduler keeps a copy for this page. Tokens are shortened and nothing secre
 | Install new versions automatically | Off by default: a new version is only shown, you install it on the Updates page. |
 | Test mode | Tokens are checked against the test environment; certificates are not trusted by browsers. Switch it off before customers use the plugin. |
 
+## Reseller API credentials
+
+The 54-character certificate tokens no longer work on their own: every call for such a token is made by this
+server with your reseller **Partner Code** and **API key** (from the API settings of your reseller account).
+Enter them in *Settings → Reseller API credentials*: one pair for live certificates and, if you use Test mode,
+one for the test environment. *Save and try the credentials* tries each pair at once.
+
+- The key is stored for root only (`/var/cpanel/sslplugin/credentials.json`, mode 0600), is never shown again and
+  never reaches a cPanel account. Leave the key field empty to keep the saved key.
+- A cPanel account never calls the certificate service with your credentials itself. Its pages and background job
+  hand each call to a small root service (UAPI `SslPlugin::gateway` → admin binary `SslPlugin/Gateway` →
+  `bin/relay.php`), which first checks that the customer's token belongs to the order, allows only the plugin's own
+  calls on that one order, takes your cost out of every answer, and blocks an account for the rest of the hour
+  after 30 wrong tokens.
+- Without credentials, customers with such a token are told that you have not finished the setup yet; nothing is
+  lost and everything is tried again once the credentials are saved.
+- The 64-character tokens need nothing here.
+
 ## How a domain is proven
 
 File and DNS record come first; an approval e-mail is only the fallback.
@@ -184,7 +202,8 @@ domain is removed; the scheduler catches anything else within ten minutes.
 - Program: `/usr/local/cpanel/3rdparty/sslplugin/`.
 - Updates: `/usr/local/cpanel/3rdparty/sslplugin-update/` (root only: the kept previous version) and
   `/var/cpanel/sslplugin/update.json` (what the last check and update found).
-- Server settings: `/var/cpanel/sslplugin/` (readable by every account, never holds secrets).
+- Server settings: `/var/cpanel/sslplugin/` (readable by every account, never holds secrets), except
+  `credentials.json` and `relay/` (root only: your API credentials and the relay's own records).
 - Each account's list and log: `~/.sslplugin/` in the account's home folder (only the account can read it).
 - Private keys and certificates: the account's cPanel SSL storage.
 

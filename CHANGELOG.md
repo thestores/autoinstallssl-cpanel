@@ -2,6 +2,13 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.36.0 – 2026-12-15
+- The 54-character certificate tokens work again: their seller no longer accepts a token on its own, so the
+  hosting provider now enters reseller API credentials (Partner Code + API key) in WHM → Settings, and every call
+  for such a token is made by root with them. A cPanel account reaches them only through a small root service
+  that checks the token belongs to the order, allows only the plugin's own calls on that order and removes the
+  reseller's cost from the answers. Without credentials the customer is told the setup is not finished.
+
 ## 0.35.0 – 2026-12-15
 - A DNS record (placed by the plugin or added by the customer) is looked up before the certificate authority is
   asked to check it. While it cannot be seen yet nothing is asked: a check that finds nothing makes the

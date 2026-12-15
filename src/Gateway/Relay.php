@@ -1,0 +1,326 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SslPlugin\Gateway;
+
+use SslPlugin\Version;
+
+/**
+ * Root side of every Gateway call for a TSS token (bin/relay.php, run by the admin binary for a cPanel
+ * account, or directly when the caller already is root). TSS stopped accepting an order token alone
+ * (2026-12-15), so the call goes out with the hosting provider's API credentials (Credentials) and the order ID.
+ *
+ * The token stays the customer's proof of ownership, as in the TSS cPanel plugin 3.8.0:
+ *  - the order ID comes from the token itself (base64 of "TokenID#!TokenCode", the TokenID carries the order ID),
+ *  - the order is read by ID with the credentials and its token must equal the one presented (constant-time
+ *    compare); a confirmed pair is remembered for a while (hash only); the call itself then goes out with the
+ *    token in the path (the only way to complete an order) and the credentials,
+ *  - only the plugin's own calls on that one order are carried (method + sub-path list), the account cannot name
+ *    another order or another endpoint,
+ *  - wrong tokens are counted per account and refused after MAX_FAILURES an hour,
+ *  - the reseller's cost (order.total_amount, tax) and the token are taken out of every answer.
+ *
+ * Answers look like the Gateway's own, so the account side handles them exactly as before. Two answers are the
+ * relay's own: 503 {code: SETUP} when no credentials are saved or they are refused, and 401 {code: AUX-1} for a
+ * token that does not belong to the order it names.
+ */
+final class Relay
+{
+    public const DIR = '/var/cpanel/sslplugin/relay';
+    public const MAX_FAILURES = 30;
+    public const VERIFY_TTL = 43200;
+    public const MAX_BODY = 1048576;
+
+    /** method => allowed sub-paths: exactly the calls Client makes */
+    private const CALLS = [
+        'GET'   => ['', '/files'],
+        'PUT'   => [''],
+        'POST'  => ['', '/validation/recheck', '/validation/resend'],
+        'PATCH' => ['/validation/change'],
+    ];
+    private const HEADERS = '/^(Accept: application\/json|Content-Type: application\/json|Content-Length: 0|X-Trace-Id: [0-9a-f]{16,64})$/';
+
+    public function __construct(
+        private readonly HttpTransport $transport,
+        private readonly Environment $environment,
+        private readonly Credentials $credentials,
+        private readonly string $dir = self::DIR,
+    ) {
+    }
+
+    /**
+     * @param string $account the cPanel account cPanel reports for the caller; '' = root itself (not limited)
+     * @return array{status:int,body:string}|array{status:0,error:string,sent:bool}
+     */
+    public function handle(string $account, string $payload): array
+    {
+        $request = json_decode($payload, true);
+        if (!is_array($request)) {
+            return self::own(400, 'VAX-0', 'The request could not be read.');
+        }
+        $method = strtoupper((string)($request['method'] ?? ''));
+        $suffix = (string)($request['suffix'] ?? '');
+        $body   = $request['body'] ?? null;
+        if (!in_array($suffix, self::CALLS[$method] ?? [], true)) {
+            return self::own(400, 'VAX-0', 'This request is not allowed.');
+        }
+        if ($body !== null && (!is_string($body) || strlen($body) > self::MAX_BODY || !is_array(json_decode($body, true)))) {
+            return self::own(400, 'VAX-0', 'The request body could not be read.');
+        }
+        try {
+            $token = Token::parse((string)($request['token'] ?? ''));
+        } catch (InvalidTokenException) {
+            $this->countFailure($account);
+
+            return self::own(401, 'AUX-1', 'Authentication failed');
+        }
+        if ($token->vendor() !== Token::VENDOR_TSS) {
+            return self::own(400, 'VAX-0', 'This request is not allowed.');
+        }
+        if ($this->tooManyFailures($account)) {
+            return self::own(429, 'AUX-2', 'Too many wrong tokens. Please try again later.');
+        }
+        $mode   = $this->environment->mode();
+        $header = $this->credentials->header($mode);
+        if ($header === null) {
+            return self::own(503, 'SETUP', 'No API credentials are saved for this server.');
+        }
+
+        $timeout = max(5, min(Client::WRITE_TIMEOUT, (int)($request['timeout'] ?? Client::READ_TIMEOUT)));
+        $headers = ['Authorization: ' . $header, 'User-Agent: cpanel-plugin/' . Version::current()];
+        foreach ((array)($request['headers'] ?? []) as $line) {
+            if (is_string($line) && preg_match(self::HEADERS, $line)) {
+                $headers[] = $line;
+            }
+        }
+
+        $verified = $this->orderOf($token, $mode, $header, $account);
+        if (is_array($verified)) {
+            return $verified;
+        }
+
+        try {
+            // the call itself keeps the token in the path, as the reseller's own WHMCS module sends it: completing an
+            // order is only possible by token (by ID: 400 "Unsupported action", sandbox 2026-12-15)
+            $answer = $this->transport->send($method, $this->url($token, rawurlencode($token->value()), $suffix), $headers, $body, $timeout);
+        } catch (TransportException $e) {
+            return ['status' => 0, 'error' => $e->getMessage(), 'sent' => $e->sent];
+        }
+        if ($answer->status === 401) {
+            // the order was confirmed a moment ago: a refusal now is about the credentials
+            return self::own(503, 'SETUP', 'The saved API credentials were not accepted.');
+        }
+
+        return ['status' => $answer->status, 'body' => self::clean($answer->body)];
+    }
+
+    /** The relay's answer as the account side reads it (UapiBroker, RelayBroker) */
+    public static function decodeAnswer(string $answer, bool $write): HttpResponse
+    {
+        $data = json_decode($answer, true);
+        if (!is_array($data) || !is_int($data['status'] ?? null)) {
+            throw new TransportException('relay: unreadable answer', $write);
+        }
+        if ($data['status'] === 0) {
+            throw new TransportException('relay: ' . (string)($data['error'] ?? 'no answer'), (bool)($data['sent'] ?? $write));
+        }
+
+        return new HttpResponse($data['status'], (string)($data['body'] ?? ''));
+    }
+
+    /**
+     * The order ID the token is confirmed for, or the answer to give instead.
+     *
+     * @return string|array{status:int,body:string}|array{status:0,error:string,sent:bool}
+     */
+    private function orderOf(Token $token, string $mode, string $header, string $account): string|array
+    {
+        $ids = self::orderIds($token);
+        if ($ids === []) {
+            $this->countFailure($account);
+
+            return self::own(401, 'AUX-1', 'Authentication failed');
+        }
+        $known = $this->readJson('verified.json');
+        foreach ($ids as $id) {
+            $row = $known[$mode . ':' . $id] ?? null;
+            if (is_array($row) && hash_equals((string)($row['hash'] ?? ''), self::hash($mode, $id, $token)) && time() - (int)($row['time'] ?? 0) < self::VERIFY_TTL) {
+                return $id;
+            }
+        }
+        foreach ($ids as $id) {
+            try {
+                $answer = $this->transport->send('GET', $this->url($token, $id, ''), ['Accept: application/json', 'Authorization: ' . $header, 'User-Agent: cpanel-plugin/' . Version::current()], null, Client::READ_TIMEOUT);
+            } catch (TransportException $e) {
+                return ['status' => 0, 'error' => $e->getMessage(), 'sent' => false];
+            }
+            if ($answer->status === 401) {
+                return self::own(503, 'SETUP', 'The saved API credentials were not accepted.');
+            }
+            if ($answer->status >= 500 || $answer->status === 429) {
+                return ['status' => $answer->status, 'body' => self::clean($answer->body)];
+            }
+            if ($answer->status !== 200) {
+                continue;
+            }
+            $order = json_decode($answer->body, true);
+            $item  = is_array($order) && is_array($order['items'][0] ?? null) ? $order['items'][0] : [];
+            if ((string)($item['id'] ?? '') === $id && hash_equals(self::normal((string)($item['token'] ?? '')), self::normal($token->value()))) {
+                $this->updateJson('verified.json', function (array $data) use ($mode, $id, $token): array {
+                    $data[$mode . ':' . $id] = ['hash' => self::hash($mode, $id, $token), 'time' => time()];
+                    foreach ($data as $key => $row) {
+                        if (!is_array($row) || time() - (int)($row['time'] ?? 0) > 90 * 86400) {
+                            unset($data[$key]);
+                        }
+                    }
+
+                    return $data;
+                });
+
+                return $id;
+            }
+        }
+        $this->countFailure($account);
+
+        return self::own(401, 'AUX-1', 'Authentication failed');
+    }
+
+    /**
+     * Order IDs a TSS token can stand for. The token is the base64 of "TokenID#!TokenCode"; the TokenID is
+     * 10 hex characters, the order ID in base64 without padding and on some tokens one more digit. Every candidate
+     * is confirmed with the order itself before it is used.
+     *
+     * @return string[]
+     */
+    public static function orderIds(Token $token): array
+    {
+        $decoded = base64_decode(strtr($token->value(), '-_', '+/') . str_repeat('=', (4 - strlen($token->value()) % 4) % 4), true);
+        $parts   = explode('#!', (string)$decoded, 2);
+        if (count($parts) !== 2 || !preg_match('/^[0-9A-Fa-f]{10}([A-Za-z0-9+\/]{2,40})=*$/', $parts[0], $match)) {
+            return [];
+        }
+        $candidates = [$match[1]];
+        if (preg_match('/^(.+)[0-9]$/', $match[1], $shorter)) {
+            $candidates[] = $shorter[1];
+        }
+        $ids = [];
+        foreach ($candidates as $candidate) {
+            if (strlen($candidate) % 4 === 1) {
+                continue;
+            }
+            $id = base64_decode($candidate . str_repeat('=', (4 - strlen($candidate) % 4) % 4), true);
+            if (is_string($id) && preg_match('/^[1-9][0-9]{0,14}$/', $id)) {
+                $ids[] = $id;
+            }
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    /** Takes the reseller's cost and the token out of an answer; anything that is not JSON passes as it is */
+    public static function clean(string $body): string
+    {
+        $data = json_decode($body, true);
+        if (!is_array($data)) {
+            return $body;
+        }
+        if (is_array($data['order'] ?? null)) {
+            unset($data['order']['total_amount'], $data['order']['tax']);
+        }
+        foreach (is_array($data['items'] ?? null) ? array_keys($data['items']) : [] as $key) {
+            if (is_array($data['items'][$key])) {
+                unset($data['items'][$key]['token']);
+            }
+        }
+
+        return (string)json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    }
+
+    /** @param string $item the order ID, or the URL-encoded token */
+    private function url(Token $token, string $item, string $suffix): string
+    {
+        return $this->environment->baseUrl($token) . '/certificates/tls/' . $item . $suffix;
+    }
+
+    /** @return array{status:int,body:string} an answer in the Gateway's own shape */
+    private static function own(int $status, string $code, string $message): array
+    {
+        return ['status' => $status, 'body' => (string)json_encode(['code' => $code, 'message' => $message])];
+    }
+
+    private static function normal(string $token): string
+    {
+        return rtrim(strtr(trim($token), '-_', '+/'), '=');
+    }
+
+    private static function hash(string $mode, string $id, Token $token): string
+    {
+        return hash('sha256', $mode . '|' . $id . '|' . self::normal($token->value()));
+    }
+
+    private function tooManyFailures(string $account): bool
+    {
+        if ($account === '') {
+            return false;
+        }
+        $row = $this->readJson('failures.json')[$account] ?? null;
+
+        return is_array($row) && ($row['hour'] ?? '') === date('YmdH') && (int)($row['count'] ?? 0) >= self::MAX_FAILURES;
+    }
+
+    private function countFailure(string $account): void
+    {
+        if ($account === '') {
+            return;
+        }
+        $hour = date('YmdH');
+        $this->updateJson('failures.json', static function (array $data) use ($account, $hour): array {
+            $row = is_array($data[$account] ?? null) ? $data[$account] : [];
+            $data[$account] = ['hour' => $hour, 'count' => (($row['hour'] ?? '') === $hour ? (int)($row['count'] ?? 0) : 0) + 1];
+            foreach ($data as $name => $entry) {
+                if (!is_array($entry) || ($entry['hour'] ?? '') !== $hour) {
+                    unset($data[$name]);
+                }
+            }
+
+            return $data;
+        });
+    }
+
+    /** @return array<string,mixed> */
+    private function readJson(string $name): array
+    {
+        $data = is_readable($this->dir . '/' . $name) ? json_decode((string)@file_get_contents($this->dir . '/' . $name), true) : null;
+
+        return is_array($data) ? $data : [];
+    }
+
+    /** Read-change-write under a lock, root-only files */
+    private function updateJson(string $name, \Closure $change): void
+    {
+        if (!is_dir($this->dir) && !@mkdir($this->dir, 0700, true)) {
+            return;
+        }
+        $old    = umask(0077);
+        $handle = @fopen($this->dir . '/' . $name, 'c+');
+        umask($old);
+        if ($handle === false) {
+            return;
+        }
+        try {
+            if (!flock($handle, LOCK_EX)) {
+                return;
+            }
+            $data = json_decode((string)stream_get_contents($handle), true);
+            $data = $change(is_array($data) ? $data : []);
+            ftruncate($handle, 0);
+            rewind($handle);
+            fwrite($handle, (string)json_encode($data, JSON_UNESCAPED_SLASHES));
+            fflush($handle);
+            flock($handle, LOCK_UN);
+        } finally {
+            fclose($handle);
+        }
+    }
+}

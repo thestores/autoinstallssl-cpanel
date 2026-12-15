@@ -45,6 +45,16 @@ done
 # server-wide settings written by the WHM pages; readable by every account, never holds secrets
 mkdir -p /var/cpanel/$ID && chmod 755 /var/cpanel/$ID
 
+# TSS calls (CP-40): the accounts reach the root relay only through this UAPI module and admin binary;
+# the API credentials (credentials.json, 0600) and the relay's own files stay root-only
+echo "Relay -> /usr/local/cpanel/bin/admin/SslPlugin"
+install -o root -g root -m 0644 "$SRC/packaging/cpanel/SslPlugin.pm" /usr/local/cpanel/Cpanel/API/SslPlugin.pm
+mkdir -p /usr/local/cpanel/bin/admin/SslPlugin && chmod 0755 /usr/local/cpanel/bin/admin/SslPlugin
+install -o root -g root -m 0700 "$SRC/packaging/adminbin/Gateway" /usr/local/cpanel/bin/admin/SslPlugin/Gateway
+install -o root -g root -m 0644 "$SRC/packaging/adminbin/Gateway.conf" /usr/local/cpanel/bin/admin/SslPlugin/Gateway.conf
+mkdir -p /var/cpanel/$ID/relay && chmod 0700 /var/cpanel/$ID/relay
+[ -f /var/cpanel/$ID/credentials.json ] && chown root:root /var/cpanel/$ID/credentials.json && chmod 0600 /var/cpanel/$ID/credentials.json
+
 # the scheduler: runs each account's job with that account's rights and keeps the server-wide overview
 echo "Scheduler -> /etc/cron.d/$ID"
 {

@@ -6,6 +6,11 @@ namespace SslPlugin\Web;
 
 use SslPlugin\Branding\Logo;
 use SslPlugin\Config;
+use SslPlugin\Gateway\Credentials;
+use SslPlugin\Gateway\CurlTransport;
+use SslPlugin\Gateway\Environment;
+use SslPlugin\Gateway\Token;
+use SslPlugin\Gateway\TransportException;
 use SslPlugin\Update\Updater;
 use SslPlugin\Version;
 use SslPlugin\View\View;
@@ -19,7 +24,8 @@ use SslPlugin\Worker\LogBook;
  * The WHM side, for the root user only: turns a request into the HTML of the content area.
  *
  *   ?page=           overview of every account's certificates (POST do=run starts the scheduler now)
- *   ?page=settings   test mode, branding (name, logo, colour) and links (POST saves)
+ *   ?page=settings   test mode, branding (name, logo, colour) and links (POST saves); TSS reseller API credentials
+ *                    (POST do=credentials saves them root-only and tries each saved pair)
  *   ?page=logs       what the accounts' runs and pages did: Gateway calls, problems (&account=, &problems=1,
  *                    &download=1 gives the same entries as a text file for support)
  *   ?page=diagnostics  one text file for support: versions, scheduler, settings, certificates, recent problems
@@ -44,6 +50,9 @@ final class WhmApp
         private readonly ?\Closure $startUpdate = null,
         private readonly string $updateState = Updater::STATE,
         private readonly string $updateWork = Updater::WORK,
+        private readonly string $credentialsFile = Credentials::FILE,
+        /** tries a pair: fn(string $mode, string $authorization): ?bool (true accepted, false refused, null no answer) @var (\Closure(string,string):?bool)|null */
+        private readonly ?\Closure $checkCredentials = null,
     ) {
     }
 
@@ -106,6 +115,7 @@ final class WhmApp
             'php'              => PHP_VERSION,
             'os'               => (string)($os[1] ?? ''),
             'scheduled'        => is_file($this->cronFile),
+            'credentials'      => (static fn (Credentials $c): array => ['live' => $c->pair(Environment::PRODUCTION) !== null, 'test' => $c->pair(Environment::SANDBOX) !== null])(Credentials::load($this->credentialsFile)),
             'autossl_replaces' => self::autosslReplaces($this->autosslFile),
         ];
         $body = Diagnostics::text($server, Settings::current($this->settingsFile), Overview::load($this->indexFile), LogBook::read($this->logDir, '', true, Diagnostics::PROBLEMS));
@@ -224,9 +234,13 @@ final class WhmApp
     {
         $dir   = dirname($this->settingsFile);
         $saved = Settings::current($this->settingsFile);
-        $state = ['values' => $saved, 'errors' => [], 'flash' => null, 'version' => Version::current(), 'logoUri' => Logo::dataUri($dir, $saved['logo'])];
+        $state = ['values' => $saved, 'errors' => [], 'flash' => null, 'version' => Version::current(), 'logoUri' => Logo::dataUri($dir, $saved['logo'])]
+            + $this->credentialState(Credentials::load($this->credentialsFile));
         if (strtoupper($method) !== 'POST') {
             return $this->view->render('whm/settings', $state);
+        }
+        if (($post['do'] ?? '') === 'credentials') {
+            return $this->credentials($method, $post, $state);
         }
         if (!$this->guard->accepts('settings', $method, $post)) {
             $state['flash'] = ['tone' => 'warning', 'title' => 'Nothing was saved', 'text' => 'The page was open for too long. Please check the form and save again.'];
@@ -275,5 +289,104 @@ final class WhmApp
         }
 
         return $this->view->render('whm/settings', $state);
+    }
+
+    /**
+     * Saves the TSS reseller API credentials. Per environment: a new Partner Code + API key replace the saved pair,
+     * an empty key keeps the saved key for the same Partner Code, "remove" forgets the pair. Every saved pair is
+     * tried against the Gateway afterwards, so a typo shows at once.
+     *
+     * @param array<string,mixed> $post
+     * @param array<string,mixed> $state
+     */
+    private function credentials(string $method, array $post, array $state): string
+    {
+        if (!$this->guard->accepts('credentials', $method, $post)) {
+            $state['flash'] = ['tone' => 'warning', 'title' => 'The credentials were not saved', 'text' => 'The page was open for too long. Please enter them again.'];
+
+            return $this->view->render('whm/settings', $state);
+        }
+        $text   = static fn (string $key): string => is_string($post[$key] ?? null) ? trim($post[$key]) : '';
+        $now    = Credentials::load($this->credentialsFile);
+        $next   = $now;
+        $errors = [];
+        foreach ([Environment::PRODUCTION, Environment::SANDBOX] as $mode) {
+            $code = $text('tss_code_' . $mode);
+            $key  = $text('tss_key_' . $mode);
+            $old  = $now->pair($mode);
+            if (isset($post['tss_remove_' . $mode])) {
+                $next = $next->with($mode, null);
+                continue;
+            }
+            if ($code === '' && $key === '') {
+                continue;
+            }
+            if ($key === '' && $old !== null && $old['code'] === $code) {
+                continue;
+            }
+            if ($key === '') {
+                $errors['tss_key_' . $mode] = 'Please enter the API key that belongs to this Partner Code.';
+                continue;
+            }
+            if (!Credentials::valid($code, $key)) {
+                $errors['tss_code_' . $mode] = 'The Partner Code or the API key contains characters they never have. Please copy them again.';
+                continue;
+            }
+            $next = $next->with($mode, ['code' => $code, 'key' => $key]);
+        }
+        if ($errors !== []) {
+            $state['credentialErrors'] = $errors;
+            $state['flash'] = ['tone' => 'danger', 'title' => 'Please check the marked fields', 'text' => 'The credentials were not saved.'];
+
+            return $this->view->render('whm/settings', $state);
+        }
+        if (!$next->save($this->credentialsFile)) {
+            $state['flash'] = ['tone' => 'danger', 'title' => 'The credentials could not be saved', 'text' => 'The file could not be written.'];
+
+            return $this->view->render('whm/settings', $state);
+        }
+
+        $state  = $this->credentialState($next) + $state;
+        $checks = [];
+        foreach ([Environment::PRODUCTION => 'Live', Environment::SANDBOX => 'Test'] as $mode => $label) {
+            $header = $next->header($mode);
+            if ($header === null) {
+                continue;
+            }
+            $result   = $this->tryCredentials($mode, $header);
+            $checks[] = $label . ': ' . ($result === true ? 'accepted' : ($result === false ? 'NOT accepted - please check the Partner Code and the API key' : 'could not be tried now (no answer)'));
+        }
+        $refused = array_filter($checks, static fn (string $line): bool => str_contains($line, 'NOT'));
+        $state['flash'] = [
+            'tone'  => $refused !== [] ? 'warning' : 'success',
+            'title' => 'Credentials saved',
+            'text'  => $checks === [] ? 'No credentials are saved now.' : implode('. ', $checks) . '.',
+        ];
+
+        return $this->view->render('whm/settings', $state);
+    }
+
+    /** @return array{credentialHints:array<string,string>,credentialCodes:array<string,string>,credentialErrors:array<string,string>} */
+    private function credentialState(Credentials $credentials): array
+    {
+        return [
+            'credentialHints'  => [Environment::PRODUCTION => $credentials->hint(Environment::PRODUCTION), Environment::SANDBOX => $credentials->hint(Environment::SANDBOX)],
+            'credentialCodes'  => [Environment::PRODUCTION => (string)($credentials->pair(Environment::PRODUCTION)['code'] ?? ''), Environment::SANDBOX => (string)($credentials->pair(Environment::SANDBOX)['code'] ?? '')],
+            'credentialErrors' => [],
+        ];
+    }
+
+    private function tryCredentials(string $mode, string $header): ?bool
+    {
+        if ($this->checkCredentials !== null) {
+            return ($this->checkCredentials)($mode, $header);
+        }
+        try {
+            $answer = (new CurlTransport())->send('GET', (new Environment($mode))->baseFor(Token::VENDOR_TSS) . '/products', ['Accept: application/json', 'Authorization: ' . $header], null, 30);
+        } catch (TransportException) {
+            return null;
+        }
+
+        return $answer->status === 200 ? true : ($answer->status === 401 || $answer->status === 403 ? false : null);
     }
 }

@@ -1,0 +1,51 @@
+#!/usr/local/cpanel/3rdparty/bin/perl
+
+# SSL plugin (CP-40) - admin binary. cPanel runs it AS ROOT when a cPanel account calls UAPI SslPlugin::gateway.
+# It passes the request to the plugin's root relay together with the account name cPanel reports for the
+# caller; the account never sees the API credentials.
+
+package bin::admin::SslPlugin::Gateway;
+
+use strict;
+use warnings;
+
+use parent 'Cpanel::AdminBin::Script::Call';
+
+use Cpanel::SafeRun::Object ();
+
+my $PHP   = '/usr/local/cpanel/3rdparty/bin/php';
+my $RELAY = '/usr/local/cpanel/3rdparty/sslplugin/bin/relay.php';
+
+__PACKAGE__->run( alarm => 295 ) if !caller;
+
+sub _actions {
+    return qw(CALL);
+}
+
+sub _error {
+    my ($message) = @_;
+    $message =~ s/["\\]//g;
+    return '{"status":0,"error":"' . $message . '","sent":false}';
+}
+
+sub CALL {
+    my ( $self, $payload ) = @_;
+
+    my $account = $self->get_caller_username();
+    return _error('unknown account') if !defined $account || $account !~ /^[a-z0-9][a-z0-9_.-]{0,31}$/ || $account eq 'root';
+    return _error('invalid request') if !defined $payload || ref $payload || length($payload) > 2_500_000;
+    return _error('relay missing') if !-f $RELAY;
+
+    my $run = Cpanel::SafeRun::Object->new(
+        program => $PHP,
+        args    => [ $RELAY, '--account', $account ],
+        stdin   => $payload,
+        timeout => 290,
+    );
+    my $out = $run->stdout() // '';
+    # a write that timed out may have reached the certificate service
+    return '{"status":0,"error":"relay gave no answer","sent":true}' if $out !~ /^\s*\{/;
+    return $out;
+}
+
+1;

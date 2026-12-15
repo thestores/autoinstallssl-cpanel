@@ -61,6 +61,8 @@ if (PHP_SAPI !== 'cli') {
 require dirname(__DIR__) . '/src/Autoload.php';
 
 $command     = $argv[1] ?? 'help';
+// TSS calls go to root through cPanel (CP-40); the uapi command waits longer than the longest Gateway write
+$broker      = static fn (): \SslPlugin\Gateway\Broker => \SslPlugin\Gateway\RelayBroker::forProcess(new UapiCli('/usr/local/cpanel/bin/uapi', 290));
 $environment = static fn (): Environment => new Environment(getenv('SSLPLUGIN_ENV') === 'sandbox' ? Environment::SANDBOX : Environment::PRODUCTION);
 $store       = static function (): AccountStore {
     // the real home of the running user, not $HOME, which sudo and cron may leave pointing elsewhere
@@ -85,12 +87,12 @@ try {
 
         case 'gateway:details':
             $token  = Token::parse((string)stream_get_contents(STDIN));
-            $client = new Client(new CurlTransport(), new Environment(getenv('SSLPLUGIN_ENV') === 'sandbox' ? Environment::SANDBOX : Environment::PRODUCTION));
+            $client = new Client(new CurlTransport(), new Environment(getenv('SSLPLUGIN_ENV') === 'sandbox' ? Environment::SANDBOX : Environment::PRODUCTION), null, $broker());
             echo json_encode(Redactor::data($client->details($token)), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";
             exit(0);
 
         case 'token:redeem':
-            $result = (new Redeemer(new Client(new CurlTransport(), $environment(), (new ActivityLog($store()->directory()))->gateway(...)), $environment(), $store()))->redeem((string)stream_get_contents(STDIN));
+            $result = (new Redeemer(new Client(new CurlTransport(), $environment(), (new ActivityLog($store()->directory()))->gateway(...), $broker()), $environment(), $store()))->redeem((string)stream_get_contents(STDIN));
             $print(['added' => $result['added'], 'certificate' => $result['record']->toArray()]);
             exit(0);
 
@@ -153,7 +155,7 @@ try {
             // sandbox or production comes from the server's settings, as on the pages
             $mode   = getenv('SSLPLUGIN_ENV') === 'sandbox' ? new Environment(Environment::SANDBOX) : Config::load()->environment();
             $log    = new ActivityLog($store()->directory());
-            $client = new Client(new CurlTransport(), $mode, $log->gateway(...));
+            $client = new Client(new CurlTransport(), $mode, $log->gateway(...), $broker());
             $uapi   = new UapiCli();
             // alert e-mails and saved messages in the account's language, as on its pages
             \SslPlugin\I18n\Lang::fromAccount($uapi);
@@ -183,7 +185,7 @@ try {
             }
             $mode   = getenv('SSLPLUGIN_ENV') === 'sandbox' ? new Environment(Environment::SANDBOX) : Config::load()->environment();
             $files  = $store();
-            $record = (new Reissuer(new Client(new CurlTransport(), $mode, (new ActivityLog($files->directory()))->gateway(...)), $files, new KeyService(new UapiCli(), Config::load()->brandName() !== '' ? Config::load()->brandName() : 'SSL plugin')))->reissue((string)($argv[2] ?? ''));
+            $record = (new Reissuer(new Client(new CurlTransport(), $mode, (new ActivityLog($files->directory()))->gateway(...), $broker()), $files, new KeyService(new UapiCli(), Config::load()->brandName() !== '' ? Config::load()->brandName() : 'SSL plugin')))->reissue((string)($argv[2] ?? ''));
             $print(['stage' => $record->stage, 'vendor_status' => $record->vendorStatus, 'key_id' => $record->keyId, 'installed_key_id' => (string)($record->installed['key_id'] ?? '')]);
             exit(0);
 

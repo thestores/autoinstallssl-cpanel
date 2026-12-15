@@ -45,6 +45,7 @@ final class Diagnostics
         $out[] = '';
         $out[] = '== Settings';
         $out[] = 'Test mode:       ' . (($settings['environment'] ?? '') === 'sandbox' ? 'ON' : 'off');
+        $out[] = 'API credentials: live ' . (!empty($server['credentials']['live']) ? 'saved' : 'not saved') . ', test ' . (!empty($server['credentials']['test']) ? 'saved' : 'not saved') . ' (needed for 54-character tokens)';
         $out[] = 'E-mail alerts:   ' . (($settings['alerts'] ?? 'on') === 'on' ? 'on' : 'off') . ', copy address ' . $set((string)($settings['alert_copy'] ?? ''));
         $out[] = 'DNS to e-mail:   after ' . ($settings['dns_email_hours'] ?? '') . ' h, wildcard after ' . ($settings['wildcard_dns_email_minutes'] ?? '') . ' min (0 = never)';
         $out[] = 'Branding:        name ' . $set((string)($settings['brand_name'] ?? '')) . ', logo ' . $set((string)($settings['logo'] ?? '')) . ', colour ' . $set((string)($settings['accent_colour'] ?? ''));

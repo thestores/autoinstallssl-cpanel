@@ -9,6 +9,9 @@
  * @var array<string,string>|null $flash
  * @var string $version
  * @var string $logoUri  the saved logo as an img src, '' when there is none
+ * @var array<string,string> $credentialHints   production|sandbox => "code / key ending 1234", '' = none saved
+ * @var array<string,string> $credentialCodes   production|sandbox => the saved Partner Code
+ * @var array<string,string> $credentialErrors  field => message
  */
 $bad     = static fn (string $key): string => isset($errors[$key]) ? ' sp-input--bad' : '';
 $problem = static fn (string $key): string => isset($errors[$key]) ? '<p class="sp-error">' . $e($errors[$key]) . '</p>' : '';
@@ -24,6 +27,52 @@ $problem = static fn (string $key): string => isset($errors[$key]) ? '<p class="
 <?php if ($flash !== null): ?>
 <?= $this->part('notice', $flash) ?>
 <?php endif; ?>
+
+<form method="post" action="<?= $e($self . '?page=settings') ?>" class="sp-stack sp-narrow">
+    <input type="hidden" name="<?= $e($guard::FIELD) ?>" value="<?= $e($guard->token('credentials')) ?>">
+    <input type="hidden" name="do" value="credentials">
+    <div class="sp-card">
+        <div class="sp-card__head"><h2 class="sp-subtitle">Reseller API credentials</h2></div>
+        <div class="sp-card__body sp-stack">
+            <p class="sp-help sp-help--top">Needed for the 54-character certificate tokens: they no longer work on their own, so every call for such a token is made by this server with your reseller Partner Code and API key (from the API settings of your reseller account). The customer's token is still checked against its order first, and an account can only reach its own orders. The key is kept readable by root only, is never shown again and never reaches a cPanel account. The 64-character tokens need nothing here.</p>
+<?php foreach (['production' => ['Live', 'For real certificates.'], 'sandbox' => ['Test', 'Only used while Test mode below is on.']] as $mode => [$label, $note]):
+    $codeField = 'tss_code_' . $mode;
+    $keyField  = 'tss_key_' . $mode;
+    $hint      = (string)($credentialHints[$mode] ?? '');
+    $codeBad   = isset($credentialErrors[$codeField]) ? ' sp-input--bad' : '';
+    $keyBad    = isset($credentialErrors[$keyField]) ? ' sp-input--bad' : '';
+?>
+            <fieldset class="sp-stack">
+                <legend class="sp-label"><?= $e($label) ?> <span class="sp-muted sp-small"><?= $e($hint !== '' ? '(saved: ' . $hint . ')' : '(none saved)') ?></span></legend>
+                <p class="sp-help"><?= $e($note) ?></p>
+                <div>
+                    <label class="sp-label" for="sp-<?= $e($codeField) ?>">Partner Code</label>
+                    <input class="sp-input<?= $codeBad ?>" id="sp-<?= $e($codeField) ?>" name="<?= $e($codeField) ?>" type="text" maxlength="64" autocomplete="off" value="<?= $e((string)($credentialCodes[$mode] ?? '')) ?>">
+<?php if (isset($credentialErrors[$codeField])): ?>
+                    <p class="sp-error"><?= $e($credentialErrors[$codeField]) ?></p>
+<?php endif; ?>
+                </div>
+                <div>
+                    <label class="sp-label" for="sp-<?= $e($keyField) ?>">API key</label>
+                    <input class="sp-input<?= $keyBad ?>" id="sp-<?= $e($keyField) ?>" name="<?= $e($keyField) ?>" type="password" maxlength="200" autocomplete="new-password" value="" placeholder="<?= $e($hint !== '' ? 'Leave empty to keep the saved key' : '') ?>">
+<?php if (isset($credentialErrors[$keyField])): ?>
+                    <p class="sp-error"><?= $e($credentialErrors[$keyField]) ?></p>
+<?php endif; ?>
+                </div>
+<?php if ($hint !== ''): ?>
+                <label class="sp-check">
+                    <input type="checkbox" name="tss_remove_<?= $e($mode) ?>" value="1">
+                    <span>Remove these credentials</span>
+                </label>
+<?php endif; ?>
+            </fieldset>
+<?php endforeach; ?>
+            <div class="sp-form__actions">
+                <button class="sp-btn sp-btn--primary" type="submit">Save and try the credentials</button>
+            </div>
+        </div>
+    </div>
+</form>
 
 <form method="post" action="<?= $e($self . '?page=settings') ?>" enctype="multipart/form-data" class="sp-stack sp-narrow">
     <input type="hidden" name="<?= $e($guard::FIELD) ?>" value="<?= $e($guard->token('settings')) ?>">
