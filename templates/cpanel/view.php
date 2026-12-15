@@ -247,7 +247,7 @@ $renewBtns  = ($renewal['url'] !== '' ? '<a class="sp-btn sp-btn--primary" href=
                 <dd><?= $e($added) ?></dd>
 <?php if ($checked > 0): ?>
                 <dt>Last checked</dt>
-                <dd><?= $e(gmdate('j M Y, H:i', $checked)) ?> UTC</dd>
+                <dd data-sp-volatile><?= $e(gmdate('j M Y, H:i', $checked)) ?> UTC</dd>
 <?php endif; ?>
 <?php if (($orderTerm ?? '') !== ''): ?>
                 <dt>Order period</dt>

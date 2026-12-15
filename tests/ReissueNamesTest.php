@@ -168,6 +168,7 @@ return [
         check(str_contains($html, 'A new certificate was requested'), 'started');
         same(['shop.example.tld', 'other.tld'], array_column($sent($t)['submitted_alternative_names'], 'name'));
         check(str_contains($html, 'data-sp-live="60"') && str_contains($html, 'data-sp-url="' . CpanelApp::SELF . '?page=view&amp;id=' . $id . '"'), 'the waiting page updates itself from its own address');
+        check((bool)preg_match('~<dt>Last checked</dt>\s*<dd data-sp-volatile>~', $html), 'the time of the last look alone never swaps the page');
     },
     'reissue names: a new name that cannot be proven stops the page; "anyway" sends it' => static function () use ($home, $add, $app, $form, $flow, $sent): void {
         $dir    = $home();

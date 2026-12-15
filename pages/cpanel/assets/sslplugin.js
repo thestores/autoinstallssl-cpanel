@@ -3,6 +3,10 @@
  * data-sp-live="<seconds>". It is read again in the background at that pace and its content is swapped in when it
  * changed, until the page no longer waits. Nothing is swapped while the customer is using a form on it, and nothing
  * is read while the tab is hidden. Without this script the page simply stays as it is.
+ *
+ * Parts marked data-sp-volatile (such as the time of the last look) change on every read: they are updated in
+ * place and alone never swap the page, so a section the customer opened stays open. When the page is swapped,
+ * the sections that were open are opened again.
  */
 (function () {
     'use strict';
@@ -56,9 +60,15 @@
             }
             var fresh = root(new DOMParser().parseFromString(request.responseText, 'text/html'));
             var current = root(document);
-            if (fresh && current && !using() && fresh.innerHTML !== current.innerHTML) {
-                current.innerHTML = fresh.innerHTML;
-                watchForms();
+            if (fresh && current && !using()) {
+                if (calm(fresh) !== calm(current)) {
+                    var open = opened(current);
+                    current.innerHTML = fresh.innerHTML;
+                    reopen(current, open);
+                    watchForms();
+                } else {
+                    refresh(fresh, current);
+                }
             }
             schedule(fresh ? pace(fresh.ownerDocument) : 0);
         };
@@ -66,6 +76,53 @@
             schedule(seconds);
         };
         request.send();
+    }
+
+    /** The content without the parts that change on every read or that the customer opened */
+    function calm(el) {
+        var copy = el.cloneNode(true);
+        var parts = copy.querySelectorAll('[data-sp-volatile]');
+        for (var i = 0; i < parts.length; i++) {
+            parts[i].textContent = '';
+        }
+        var sections = copy.querySelectorAll('details');
+        for (var j = 0; j < sections.length; j++) {
+            sections[j].removeAttribute('open'); // what the customer opened is not new content
+        }
+        return copy.innerHTML;
+    }
+
+    function refresh(fresh, current) {
+        var from = fresh.querySelectorAll('[data-sp-volatile]');
+        var to = current.querySelectorAll('[data-sp-volatile]');
+        for (var i = 0; i < from.length && i < to.length; i++) {
+            if (to[i].textContent !== from[i].textContent) {
+                to[i].textContent = from[i].textContent;
+            }
+        }
+    }
+
+    function label(details) {
+        var summary = details.querySelector('summary');
+        return summary ? summary.textContent.replace(/\s+/g, ' ') : '';
+    }
+
+    function opened(el) {
+        var open = [];
+        var all = el.querySelectorAll('details[open]');
+        for (var i = 0; i < all.length; i++) {
+            open.push(label(all[i]));
+        }
+        return open;
+    }
+
+    function reopen(el, open) {
+        var all = el.querySelectorAll('details');
+        for (var i = 0; i < all.length; i++) {
+            if (open.indexOf(label(all[i])) !== -1) {
+                all[i].open = true;
+            }
+        }
     }
 
     function watchForms() {

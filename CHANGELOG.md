@@ -2,6 +2,11 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.32.1 – 2026-12-15
+- A waiting certificate page no longer redraws itself every minute only because the time of the last look
+  changed: that time is updated in place, and the page is redrawn only when something else changed. A section
+  the customer opened (for example the downloads) stays open, also when the page is redrawn.
+
 ## 0.32.0 – 2026-12-15
 - Updates can be checked on servers whose PHP has neither Ed25519 in OpenSSL (before PHP 8.4) nor sodium: the
   signature is then checked in plain PHP (about 30 ms), so older cPanel versions can update themselves too.
