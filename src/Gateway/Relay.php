@@ -16,7 +16,8 @@ use SslPlugin\Version;
  *  - the order is read by ID with the credentials and its token must equal the one presented (constant-time
  *    compare); a confirmed pair is remembered for a while (hash only); the call itself then goes out with the
  *    token in the path (the only way to complete an order) and the credentials,
- *  - only the plugin's own calls on that one order are carried (method + sub-path list), the account cannot name
+ *  - only the plugin's own calls on that one order are carried (method + sub-path list, and only the body fields
+ *    the plugin sends: with the credentials attached the Gateway might accept more), the account cannot name
  *    another order or another endpoint,
  *  - wrong tokens are counted per account and refused after MAX_FAILURES an hour,
  *  - the reseller's cost (order.total_amount, tax) and the token are taken out of every answer.
@@ -39,7 +40,19 @@ final class Relay
         'POST'  => ['', '/validation/recheck', '/validation/resend'],
         'PATCH' => ['/validation/change'],
     ];
-    private const HEADERS = '/^(Accept: application\/json|Content-Type: application\/json|Content-Length: 0|X-Trace-Id: [0-9a-f]{16,64})$/';
+    private const HEADERS = '/^(Accept: application\/json|Content-Type: application\/json|Content-Length: 0|X-Trace-Id: [0-9a-f]{16,64})$/D';
+    /**
+     * "METHOD suffix" => top-level body fields the plugin sends; with the credentials attached the Gateway may accept
+     * more than a token alone could (a paid change, other options), so nothing else is carried. Absent = no body.
+     */
+    private const BODIES = [
+        'PUT '                     => ['csr', 'common_name', 'contacts', 'alternative_names'],
+        'POST '                    => ['csr', 'common_name', 'existing_alternative_names', 'submitted_alternative_names'],
+        'PATCH /validation/change' => ['domain'],
+        'POST /validation/recheck' => [],
+    ];
+    /** fields allowed inside those: a name with its method, the two contacts and their details */
+    private const INNER = ['name', 'validation_method', 'administrator', 'technical', 'first_name', 'last_name', 'email', 'phone', 'title'];
 
     public function __construct(
         private readonly HttpTransport $transport,
@@ -67,6 +80,9 @@ final class Relay
         }
         if ($body !== null && (!is_string($body) || strlen($body) > self::MAX_BODY || !is_array(json_decode($body, true)))) {
             return self::own(400, 'VAX-0', 'The request body could not be read.');
+        }
+        if (!self::bodyAllowed($method . ' ' . $suffix, $body === null ? null : json_decode($body, true))) {
+            return self::own(400, 'VAX-0', 'This request is not allowed.');
         }
         try {
             $token = Token::parse((string)($request['token'] ?? ''));
@@ -216,6 +232,45 @@ final class Relay
         }
 
         return array_values(array_unique($ids));
+    }
+
+    /** Only the fields the plugin itself sends for this call; recheck = a plain list of names */
+    private static function bodyAllowed(string $call, ?array $data): bool
+    {
+        if (!array_key_exists($call, self::BODIES)) {
+            return $data === null;
+        }
+        if ($data === null) {
+            return false;
+        }
+        if ($call === 'POST /validation/recheck') {
+            return array_is_list($data) && $data !== [] && count($data) <= 250 && array_filter($data, static fn ($n): bool => !is_string($n)) === [];
+        }
+        if (array_is_list($data) || array_diff(array_keys($data), self::BODIES[$call]) !== []) {
+            return false;
+        }
+        $inner = static function (mixed $value) use (&$inner): bool {
+            if (!is_array($value)) {
+                return $value === null || is_scalar($value);
+            }
+            if (!array_is_list($value) && array_diff(array_map('strval', array_keys($value)), self::INNER) !== []) {
+                return false;
+            }
+            foreach ($value as $item) {
+                if (!$inner($item)) {
+                    return false;
+                }
+            }
+
+            return true;
+        };
+        foreach ($data as $value) {
+            if (!$inner($value)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** Takes the reseller's cost and the token out of an answer; anything that is not JSON passes as it is */

@@ -96,6 +96,40 @@ return [
         same(400, $relay->handle('alice', 'garbage')['status']);
         same([], $transport->sent, 'nothing went out');
     },
+    'relay: only the plugin\'s own body fields and headers are carried' => static function () use ($tss, $creds, $order, $request, $dir): void {
+        $transport = new FakeTransport(new HttpResponse(200, '{}'));
+        $relay     = new Relay($transport, new Environment(), $creds, $dir());
+        $bad = [
+            ['PUT', '', '{"csr":"x","product_id":"other"}', 'another product'],
+            ['PUT', '', '{"csr":"x","contacts":{"administrator":{"first_name":"A","price":"0"}}}', 'unknown inner field'],
+            ['POST', '', '{"csr":"x","renewal":true}', 'renewal flag'],
+            ['POST', '', '["a.tld"]', 'a list where an object belongs'],
+            ['PATCH', '/validation/change', '{"domain":{"name":"a.tld","validation_method":"dns"},"san":{"single":5}}', 'buying names'],
+            ['POST', '/validation/recheck', '{"names":["a.tld"]}', 'recheck takes a plain list'],
+            ['POST', '/validation/resend', '{"x":1}', 'resend takes no body'],
+            ['GET', '', '{"x":1}', 'a read takes no body'],
+        ];
+        foreach ($bad as [$method, $suffix, $body, $what]) {
+            same(400, $relay->handle('alice', $request($tss, $method, $suffix, $body))['status'], $what);
+        }
+        same([], $transport->sent, 'nothing went out');
+
+        $good = [
+            ['PUT', '', '{"csr":"x","common_name":{"name":"a.tld","validation_method":"http"},"contacts":{"administrator":{"first_name":"A","last_name":"B","email":"a@a.tld","phone":"+3712","title":"Administrator"},"technical":{"first_name":"A"}},"alternative_names":[{"name":"www.a.tld","validation_method":"http"}]}'],
+            ['POST', '', '{"csr":"x","common_name":{"name":"a.tld","validation_method":"dns"},"existing_alternative_names":[{"name":"www.a.tld"}],"submitted_alternative_names":[{"name":"www.a.tld","validation_method":"dns"}]}'],
+            ['PATCH', '/validation/change', '{"domain":{"name":"a.tld","validation_method":"dns"}}'],
+            ['POST', '/validation/recheck', '["a.tld","www.a.tld"]'],
+        ];
+        foreach ($good as [$method, $suffix, $body]) {
+            $transport = new FakeTransport([$order($tss), new HttpResponse(200, '{}')]);
+            same(200, (new Relay($transport, new Environment(), $creds, $dir()))->handle('alice', $request($tss, $method, $suffix, $body))['status'], $method . ' ' . $suffix);
+        }
+
+        $transport = new FakeTransport([$order($tss), new HttpResponse(200, '{}')]);
+        $payload   = (string)json_encode(['method' => 'GET', 'token' => $tss, 'suffix' => '', 'headers' => ["Accept: application/json\n", "X-Trace-Id: abababababababab\nAuthorization: TSS 1:evil"], 'body' => null]);
+        (new Relay($transport, new Environment(), $creds, $dir()))->handle('alice', $payload);
+        check(!str_contains(implode('|', $transport->sent[1]['headers']), "\n"), 'no header with a line break');
+    },
     'relay: no credentials, or refused ones, give the setup answer, never a token error' => static function () use ($tss, $creds, $order, $request, $dir): void {
         $transport = new FakeTransport(new HttpResponse(200, '{}'));
         $answer    = (new Relay($transport, new Environment(Environment::SANDBOX), $creds, $dir()))->handle('alice', $request($tss));

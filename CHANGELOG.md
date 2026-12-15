@@ -2,6 +2,12 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.36.1 – 2026-12-15
+- The root relay for the 54-character tokens carries only the request fields the plugin itself sends (and, inside
+  them, only names, validation methods and the two contacts). With the reseller's credentials attached the
+  certificate service might accept more than a token alone could, such as a paid change; anything else is now
+  refused before it leaves the server. Header lines with a line break are dropped.
+
 ## 0.36.0 – 2026-12-15
 - The 54-character certificate tokens work again: their seller no longer accepts a token on its own, so the
   hosting provider now enters reseller API credentials (Partner Code + API key) in WHM → Settings, and every call
