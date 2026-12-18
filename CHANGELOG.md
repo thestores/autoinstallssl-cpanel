@@ -2,6 +2,12 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.40.0 – 2026-12-18
+- New: cPanel's AutoSSL can get its certificates from an ACME subscription (Sectigo ACME certificate-as-a-service,
+  RapidSSL / GeoTrust Plan & Automate on ACME) in place of Let's Encrypt. Enter the subscription's ACME server and
+  EAB keys in *Settings → ACME subscription for AutoSSL*, then choose **SSL Automation (ACME)** in *Manage AutoSSL*.
+  Names that are not on the subscription are left out of the order (and logged) instead of failing it.
+
 ## 0.39.0 – 2026-12-18
 - The plugin's ID is now `sslautomation` (decided name): program in `/usr/local/cpanel/3rdparty/sslautomation/`,
   settings in `/var/cpanel/sslautomation/`, cron `/etc/cron.d/sslautomation`, cPanel pages and Feature Manager
