@@ -16,7 +16,8 @@ package Cpanel::SSL::Auto::Provider::SslAutomation;
 #   acme.json          the ACME server + EAB keys (written by the WHM page only)
 #   acme-account.json  the ACME account this server registered with them (key + account URL)
 #   acme-issued.json   serial numbers of the certificates this provider issued
-#   acme-refused.json  names the ACME server refused, left out for REFUSED_TTL seconds
+#   acme-refused.json  names the ACME server refused, left out for REFUSED_TTL seconds (shorter than AutoSSL's
+#                      3-hour cycle, so a name just added to the subscription is asked again on the next run)
 # No key is ever logged.
 
 use strict;
@@ -33,7 +34,8 @@ use JSON              ();
 use constant {
     DISPLAY_NAME     => 'SSL Automation (ACME)',
     CHECK_FREQUENCY  => '3hours',
-    REFUSED_TTL      => 6 * 3600,
+    REFUSED_TTL      => 3600,
+    FINALIZE_WAIT    => 300,
     MAX_PROBE_ORDERS => 120,
 };
 
@@ -307,6 +309,25 @@ sub _only_delegated ( $self, $domains_ar, $autossl_dcv ) {    ## no critic qw(Pr
     return \@out;
 }
 
+# The ACME standard lets a server answer "processing" while it issues (the authority used here does, for about
+# a minute); the Let's Encrypt provider only waits on "pending". Wait on both, at most FINALIZE_WAIT seconds.
+sub _finalize_order_and_confirm ( $self, $order, $csr_pem ) {    ## no critic qw(Prototype)
+    my $acme   = $self->_get_acme();
+    my $status = $acme->finalize_order( $order, $csr_pem );
+    my $until  = time + FINALIZE_WAIT;
+    while ( $status ne 'valid' ) {
+        if ( $status ne 'pending' && $status ne 'processing' ) {
+            die Cpanel::Exception->create_raw("SSL Automation (ACME): the certificate order failed (status: $status).");
+        }
+        if ( time > $until ) {
+            die Cpanel::Exception->create_raw('SSL Automation (ACME): the certificate authority did not issue within ' . FINALIZE_WAIT . ' seconds. AutoSSL asks again on its next run.');
+        }
+        sleep 3;
+        $status = $acme->poll_order($order);
+    }
+    return;
+}
+
 sub _filter_dcv_cached_domains ( $self, $autossl_dcv ) {    ## no critic qw(Proto)
     my $domains_ar = $self->SUPER::_filter_dcv_cached_domains($autossl_dcv);
     return $domains_ar if !@$domains_ar;
@@ -315,7 +336,7 @@ sub _filter_dcv_cached_domains ( $self, $autossl_dcv ) {    ## no critic qw(Prot
 
 # cPanel's Let's Encrypt provider may change its inner methods in an update: say so in the AutoSSL log
 sub ON_START_CHECK ($self) {    ## no critic qw(Proto)
-    my @missing = grep { !Cpanel::SSL::Auto::Provider::LetsEncrypt->can($_) } qw(_filter_dcv_cached_domains get_vhost_dcv_errors renew_ssl);
+    my @missing = grep { !Cpanel::SSL::Auto::Provider::LetsEncrypt->can($_) } qw(_filter_dcv_cached_domains _finalize_order_and_confirm get_vhost_dcv_errors renew_ssl);
     $self->log( 'warn', "SSL Automation (ACME): this cPanel version's Let's Encrypt provider has changed (@missing missing). Please update the SSL Automation plugin." ) if @missing;
     return $self->SUPER::ON_START_CHECK();
 }
