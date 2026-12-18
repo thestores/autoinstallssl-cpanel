@@ -100,6 +100,12 @@ sub _host_and_path ($url) {
         $self->{'sa_path'} = $opts{'sa_path'};
         return $self;
     }
+
+    # RFC 8555 7.5.1: the client answers a challenge with an empty JSON object. Net::ACME2 still sends the
+    # draft-era {"keyAuthorization": ...}; some servers accept it, DigiCert refuses it ("Non empty payload").
+    sub accept_challenge ( $self, $challenge_obj ) {
+        return Net::ACME2::PromiseUtil::then( $self->_post_url( $challenge_obj->url(), {} ), sub { undef } );
+    }
 }
 
 # A new account key is made whenever the server or the EAB key ID changes: an account belongs to one subscription.
