@@ -6,6 +6,7 @@ namespace SslPlugin\Web;
 
 use SslPlugin\Branding\Logo;
 use SslPlugin\Config;
+use SslPlugin\Acme\AcmeSettings;
 use SslPlugin\Gateway\Credentials;
 use SslPlugin\Gateway\CurlTransport;
 use SslPlugin\Gateway\Environment;
@@ -53,6 +54,11 @@ final class WhmApp
         private readonly string $credentialsFile = Credentials::FILE,
         /** tries a pair: fn(string $mode, string $authorization): ?bool (true accepted, false refused, null no answer) @var (\Closure(string,string):?bool)|null */
         private readonly ?\Closure $checkCredentials = null,
+        private readonly string $acmeFile = AcmeSettings::FILE,
+        private readonly string $acmeRefusedFile = AcmeSettings::REFUSED,
+        private readonly string $acmeProviderFile = AcmeSettings::PROVIDER,
+        /** reads an ACME server address: fn(string $url): ?bool (true an ACME directory, false not one, null no answer) @var (\Closure(string):?bool)|null */
+        private readonly ?\Closure $checkAcmeDirectory = null,
     ) {
     }
 
@@ -235,12 +241,16 @@ final class WhmApp
         $dir   = dirname($this->settingsFile);
         $saved = Settings::current($this->settingsFile);
         $state = ['values' => $saved, 'errors' => [], 'flash' => null, 'version' => Version::current(), 'logoUri' => Logo::dataUri($dir, $saved['logo'])]
-            + $this->credentialState(Credentials::load($this->credentialsFile));
+            + $this->credentialState(Credentials::load($this->credentialsFile))
+            + $this->acmeState(AcmeSettings::load($this->acmeFile));
         if (strtoupper($method) !== 'POST') {
             return $this->view->render('whm/settings', $state);
         }
         if (($post['do'] ?? '') === 'credentials') {
             return $this->credentials($method, $post, $state);
+        }
+        if (($post['do'] ?? '') === 'acme') {
+            return $this->acme($method, $post, $state);
         }
         if (!$this->guard->accepts('settings', $method, $post)) {
             $state['flash'] = ['tone' => 'warning', 'title' => 'Nothing was saved', 'text' => 'The page was open for too long. Please check the form and save again.'];
@@ -364,6 +374,120 @@ final class WhmApp
         ];
 
         return $this->view->render('whm/settings', $state);
+    }
+
+    /**
+     * Saves the ACME subscription the AutoSSL provider uses: the server address + EAB key ID + EAB HMAC key.
+     * An empty HMAC key keeps the saved one for the same server and key ID; "remove" forgets them.
+     *
+     * @param array<string,mixed> $post
+     * @param array<string,mixed> $state
+     */
+    private function acme(string $method, array $post, array $state): string
+    {
+        if (!$this->guard->accepts('acme', $method, $post)) {
+            $state['flash'] = ['tone' => 'warning', 'title' => 'The ACME subscription was not saved', 'text' => 'The page was open for too long. Please enter it again.'];
+
+            return $this->view->render('whm/settings', $state);
+        }
+        $text   = static fn (string $key): string => is_string($post[$key] ?? null) ? trim($post[$key]) : '';
+        $active = AcmeSettings::active($this->autosslFile);
+        $now    = AcmeSettings::load($this->acmeFile);
+        if (isset($post['acme_remove'])) {
+            if (!AcmeSettings::remove($this->acmeFile)) {
+                $state['flash'] = ['tone' => 'danger', 'title' => 'The ACME subscription could not be removed', 'text' => 'The file could not be deleted.'];
+
+                return $this->view->render('whm/settings', $state);
+            }
+            AcmeSettings::forgetRefused($this->acmeRefusedFile);
+            $state = $this->acmeState(null) + $state;
+            $state['flash'] = $active
+                ? ['tone' => 'warning', 'title' => 'ACME subscription removed', 'text' => 'AutoSSL still uses SSL Automation (ACME) and will fail until you enter a subscription again or choose another provider in WHM > SSL/TLS > Manage AutoSSL.']
+                : ['tone' => 'success', 'title' => 'ACME subscription removed', 'text' => 'Nothing else changed.'];
+
+            return $this->view->render('whm/settings', $state);
+        }
+        $directory = $text('acme_directory');
+        $kid       = $text('acme_kid');
+        $hmac      = AcmeSettings::normaliseHmac($text('acme_hmac'));
+        $errors    = [];
+        if (($error = AcmeSettings::directoryError($directory)) !== null) {
+            $errors['acme_directory'] = $error;
+        }
+        if (($error = AcmeSettings::kidError($kid)) !== null) {
+            $errors['acme_kid'] = $kid === '' ? 'Please enter the EAB key ID of the subscription.' : $error;
+        }
+        if ($hmac === '' && $now !== null && $now->directory === $directory && $now->kid === $kid) {
+            $next = $now;
+        } elseif ($hmac === '') {
+            $errors['acme_hmac'] = 'Please enter the EAB HMAC key that belongs to this key ID.';
+        } elseif (($error = AcmeSettings::hmacError($hmac)) !== null) {
+            $errors['acme_hmac'] = $error;
+        }
+        $state['acmeValues'] = ['acme_directory' => $directory, 'acme_kid' => $kid];
+        if ($errors !== []) {
+            $state['acmeErrors'] = $errors;
+            $state['flash'] = ['tone' => 'danger', 'title' => 'Please check the marked fields', 'text' => 'The ACME subscription was not saved.'];
+
+            return $this->view->render('whm/settings', $state);
+        }
+        $next ??= new AcmeSettings($directory, $kid, $hmac);
+        $found = $this->tryAcmeDirectory($directory);
+        if ($found === false) {
+            $state['acmeErrors'] = ['acme_directory' => 'No ACME server answers at this address. Please check it against the subscription.'];
+            $state['flash'] = ['tone' => 'danger', 'title' => 'Please check the marked fields', 'text' => 'The ACME subscription was not saved.'];
+
+            return $this->view->render('whm/settings', $state);
+        }
+        if (!$next->save($this->acmeFile)) {
+            $state['flash'] = ['tone' => 'danger', 'title' => 'The ACME subscription could not be saved', 'text' => 'The file could not be written.'];
+
+            return $this->view->render('whm/settings', $state);
+        }
+        if (!$next->sameKeysAs($now)) {
+            AcmeSettings::forgetRefused($this->acmeRefusedFile);
+        }
+        $state = $this->acmeState($next) + $state;
+        $how   = $active
+            ? 'AutoSSL already uses SSL Automation (ACME)' . ($next->sameKeysAs($now) ? '.' : ': choose it once more in WHM > SSL/TLS > Manage AutoSSL so it registers with the new keys.')
+            : 'Next: in WHM > SSL/TLS > Manage AutoSSL, choose "SSL Automation (ACME)" as the provider and accept the terms.';
+        $state['flash'] = [
+            'tone'  => $found === null ? 'warning' : 'success',
+            'title' => 'ACME subscription saved',
+            'text'  => ($found === null ? 'The ACME server could not be reached just now, so the address was not checked. ' : '') . $how,
+        ];
+
+        return $this->view->render('whm/settings', $state);
+    }
+
+    /** @return array{acmeHint:string,acmeValues:array<string,string>,acmeErrors:array<string,string>,acmeProvider:bool,acmeActive:bool} */
+    private function acmeState(?AcmeSettings $acme): array
+    {
+        return [
+            'acmeHint'     => $acme?->hint() ?? '',
+            'acmeValues'   => ['acme_directory' => $acme?->directory ?? '', 'acme_kid' => $acme?->kid ?? ''],
+            'acmeErrors'   => [],
+            'acmeProvider' => is_file($this->acmeProviderFile),
+            'acmeActive'   => AcmeSettings::active($this->autosslFile),
+        ];
+    }
+
+    private function tryAcmeDirectory(string $url): ?bool
+    {
+        if ($this->checkAcmeDirectory !== null) {
+            return ($this->checkAcmeDirectory)($url);
+        }
+        try {
+            $answer = (new CurlTransport())->send('GET', $url, ['Accept: application/json'], null, 20);
+        } catch (TransportException) {
+            return null;
+        }
+        if ($answer->status >= 500) {
+            return null;
+        }
+        $data = json_decode($answer->body, true);
+
+        return $answer->status === 200 && is_array($data) && isset($data['newAccount'], $data['newNonce']);
     }
 
     /** @return array{credentialHints:array<string,string>,credentialCodes:array<string,string>,credentialErrors:array<string,string>} */

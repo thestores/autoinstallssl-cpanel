@@ -83,6 +83,19 @@ install -o root -g root -m 0644 "$SRC/packaging/adminbin/Gateway.conf" /usr/loca
 mkdir -p /var/cpanel/$ID/relay && chmod 0700 /var/cpanel/$ID/relay
 [ -f /var/cpanel/$ID/credentials.json ] && chown root:root /var/cpanel/$ID/credentials.json && chmod 0600 /var/cpanel/$ID/credentials.json
 
+# AutoSSL provider (CP-41): the host's ACME subscription in place of Let's Encrypt, built on cPanel's own
+# Let's Encrypt provider, so it is only offered where that provider is installed. Its files stay root-only.
+LEP=/var/cpanel/perl/Cpanel/SSL/Auto/Provider
+if [ -f "$LEP/LetsEncrypt.pm" ]; then
+    echo "AutoSSL provider -> $LEP/SslAutomation.pm"
+    install -o root -g root -m 0644 "$SRC/packaging/autossl/SslAutomation.pm" "$LEP/SslAutomation.pm"
+    for f in acme.json acme-account.json acme-issued.json acme-refused.json; do
+        [ -f "/var/cpanel/$ID/$f" ] && chown root:root "/var/cpanel/$ID/$f" && chmod 0600 "/var/cpanel/$ID/$f"
+    done
+else
+    echo "AutoSSL provider: skipped (cPanel's Let's Encrypt provider is not installed)"
+fi
+
 # the scheduler: runs each account's job with that account's rights and keeps the server-wide overview
 echo "Scheduler -> /etc/cron.d/$ID"
 {
