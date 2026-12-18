@@ -6,10 +6,38 @@ set -euo pipefail
 [ -d /usr/local/cpanel ] || { echo "cPanel is not installed on this server."; exit 1; }
 
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
-ID=sslplugin
+ID=sslautomation
 CORE=/usr/local/cpanel/3rdparty/$ID
 FRONTEND=/usr/local/cpanel/base/frontend
 WHMDIR=/usr/local/cpanel/whostmgr/docroot/cgi/$ID
+
+# Until 0.39.0 the plugin's ID was "sslplugin" (Q-03): move the server's settings over and take the old
+# program, pages, icon, WHM page, cron, hooks, relay and feature name away. The accounts' own lists
+# (~/.sslplugin) keep their place.
+OLD=sslplugin
+if [ -d "/usr/local/cpanel/3rdparty/$OLD" ] || [ -d "/var/cpanel/$OLD" ]; then
+    echo "Moving from the old ID $OLD"
+    [ -d "/var/cpanel/$OLD" ] && [ ! -d "/var/cpanel/$ID" ] && mv "/var/cpanel/$OLD" "/var/cpanel/$ID"
+    OLDPKG="$(mktemp -d)"
+    mkdir "$OLDPKG/$OLD"
+    printf '[{"type":"link","id":"%s","name":"SSL Certificates","group_id":"security","order":1,"uri":"%s/index.live.php","feature":"%s","icon":"%s.svg","target":"_self"}]\n' "$OLD" "$OLD" "$OLD" "$OLD" > "$OLDPKG/$OLD/install.json"
+    cp "$SRC/packaging/cpanel/$ID.svg" "$OLDPKG/$OLD/$OLD.svg"
+    tar -czf "$OLDPKG/$OLD.tar.gz" -C "$OLDPKG" "$OLD"
+    for THEME in jupiter meridian; do
+        [ -d "$FRONTEND/$THEME" ] || continue
+        /usr/local/cpanel/scripts/uninstall_plugin "$OLDPKG/$OLD.tar.gz" --theme "$THEME" >/dev/null 2>&1 || true
+        rm -rf "${FRONTEND:?}/$THEME/$OLD"
+    done
+    rm -rf "$OLDPKG"
+    [ -f "/var/cpanel/apps/$OLD.conf" ] && /usr/local/cpanel/bin/unregister_appconfig "$OLD" >/dev/null 2>&1
+    /usr/local/cpanel/bin/manage_hooks delete script "/usr/local/cpanel/3rdparty/$OLD/bin/hook.php" >/dev/null 2>&1 || true
+    rm -f "/etc/cron.d/$OLD" /usr/local/cpanel/Cpanel/API/SslPlugin.pm "/usr/local/cpanel/whostmgr/addonfeatures/$OLD"
+    rm -rf /usr/local/cpanel/bin/admin/SslPlugin "/usr/local/cpanel/whostmgr/docroot/cgi/$OLD" "/usr/local/cpanel/3rdparty/$OLD" "/usr/local/cpanel/3rdparty/$OLD-update"
+    # packages that had the old feature switched on or off keep that choice under the new name
+    for F in /var/cpanel/features/*; do
+        [ -f "$F" ] && sed -i "s/^$OLD=/$ID=/" "$F"
+    done
+fi
 
 echo "Core -> $CORE"
 rm -rf "$CORE.new" && mkdir -p "$CORE.new"
@@ -47,11 +75,11 @@ mkdir -p /var/cpanel/$ID && chmod 755 /var/cpanel/$ID
 
 # TSS calls (CP-40): the accounts reach the root relay only through this UAPI module and admin binary;
 # the API credentials (credentials.json, 0600) and the relay's own files stay root-only
-echo "Relay -> /usr/local/cpanel/bin/admin/SslPlugin"
-install -o root -g root -m 0644 "$SRC/packaging/cpanel/SslPlugin.pm" /usr/local/cpanel/Cpanel/API/SslPlugin.pm
-mkdir -p /usr/local/cpanel/bin/admin/SslPlugin && chmod 0755 /usr/local/cpanel/bin/admin/SslPlugin
-install -o root -g root -m 0700 "$SRC/packaging/adminbin/Gateway" /usr/local/cpanel/bin/admin/SslPlugin/Gateway
-install -o root -g root -m 0644 "$SRC/packaging/adminbin/Gateway.conf" /usr/local/cpanel/bin/admin/SslPlugin/Gateway.conf
+echo "Relay -> /usr/local/cpanel/bin/admin/SslAutomation"
+install -o root -g root -m 0644 "$SRC/packaging/cpanel/SslAutomation.pm" /usr/local/cpanel/Cpanel/API/SslAutomation.pm
+mkdir -p /usr/local/cpanel/bin/admin/SslAutomation && chmod 0755 /usr/local/cpanel/bin/admin/SslAutomation
+install -o root -g root -m 0700 "$SRC/packaging/adminbin/Gateway" /usr/local/cpanel/bin/admin/SslAutomation/Gateway
+install -o root -g root -m 0644 "$SRC/packaging/adminbin/Gateway.conf" /usr/local/cpanel/bin/admin/SslAutomation/Gateway.conf
 mkdir -p /var/cpanel/$ID/relay && chmod 0700 /var/cpanel/$ID/relay
 [ -f /var/cpanel/$ID/credentials.json ] && chown root:root /var/cpanel/$ID/credentials.json && chmod 0600 /var/cpanel/$ID/credentials.json
 

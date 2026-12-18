@@ -8,7 +8,8 @@ certificates; no production server has run it yet.
 | | Status |
 | --- | --- |
 | cPanel & WHM 138, AlmaLinux 9, cPanel's PHP 8.4 | Tried |
-| Older cPanel & WHM versions | Not tried |
+| cPanel & WHM 134 LTS, the lowest version supported | Not tried yet |
+| cPanel & WHM older than 134 | Not supported: those servers keep AutoInstall SSL 3.x |
 | CloudLinux, other operating systems cPanel supports | Not tried |
 | Jupiter theme | Tried |
 | Meridian theme | Tried: icon and pages work, in a page of their own with Meridian's fonts and a way back to cPanel. cPanel 138 gives third-party pages no Meridian frame (its extensions are cards only) |
@@ -61,4 +62,4 @@ certificates; no production server has run it yet.
 - The Meridian frame around the page, once cPanel offers one to plugins (used automatically then).
 - Migration from AutoInstall SSL 3.x.
 - A reseller's overview of their accounts.
-- Languages other than English.
+- Languages other than English and French.

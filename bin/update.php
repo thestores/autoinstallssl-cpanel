@@ -46,7 +46,7 @@ $https = static function (string $url, ?string $file = null): bool|string|null {
         CURLOPT_TIMEOUT        => $file !== null ? 300 : 30,
         CURLOPT_SSL_VERIFYPEER => true,
         CURLOPT_SSL_VERIFYHOST => 2,
-        CURLOPT_USERAGENT      => 'sslplugin-cpanel-updater',
+        CURLOPT_USERAGENT      => 'sslautomation-cpanel-updater',
         CURLOPT_FAILONERROR    => true,
     ] + ($out !== null ? [CURLOPT_FILE => $out] : [CURLOPT_RETURNTRANSFER => true]));
     $body = curl_exec($curl);

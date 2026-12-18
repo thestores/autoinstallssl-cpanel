@@ -8,12 +8,12 @@ use SslPlugin\Gateway\Environment;
 
 /**
  * Server-wide settings the hosting provider makes in WHM. The file is written by root and only read here:
- *   /var/cpanel/sslplugin/config.json   (0644, no secrets in it)
+ *   /var/cpanel/sslautomation/config.json   (0644, no secrets in it)
  * A missing or broken file means defaults, never an error page for the customer.
  */
 final class Config
 {
-    public const FILE = '/var/cpanel/sslplugin/config.json';
+    public const FILE = '/var/cpanel/sslautomation/config.json';
 
     /** @var array<string,mixed> */
     private array $data;

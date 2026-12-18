@@ -13,9 +13,19 @@ and the plugin does the rest: creates the private key, places the order, proves 
 authority, installs the certificate and replaces it before it ends. Private keys never leave the server; they
 are kept in the account's own cPanel SSL storage (SSL/TLS > Private Keys).
 
+Tokens of both certificate sellers work, whichever edition of the plugin is installed: the edition only changes
+the name, links and update channel in WHM.
+
+## AutoInstall SSL 3.x
+
+The old plugin stays supported for 12 months after this plugin's first public release, with bug and security
+fixes only; its tokens keep working there. Moving its certificates over automatically waits for the certificate
+service (it cannot read the old plugin's orders yet).
+
 ## Requirements
 
-- cPanel & WHM on Linux (tried on version 138, AlmaLinux 9).
+- cPanel & WHM 134 LTS or newer on Linux (tried on version 138, AlmaLinux 9). Older servers keep
+  AutoInstall SSL 3.x.
 - cPanel's own PHP (`/usr/local/cpanel/3rdparty/bin/php`); 8.4 for the update signature check.
 - Outgoing HTTPS from the server to the certificate service.
 - cron (the scheduler runs every ten minutes).
@@ -27,13 +37,13 @@ There is no release package yet. From an unpacked copy of the plugin, as root:
     bash packaging/install.sh
 
 Running the install script of a newer version over an older one also updates it (see *Updates* below for the
-update from inside WHM). Settings and the accounts' certificates are kept. The script puts the program in `/usr/local/cpanel/3rdparty/sslplugin/`, the pages in the
-Jupiter and Meridian themes, the WHM page, the cron entry `/etc/cron.d/sslplugin` and cPanel hooks, and prints
+update from inside WHM). Settings and the accounts' certificates are kept. The script puts the program in `/usr/local/cpanel/3rdparty/sslautomation/`, the pages in the
+Jupiter and Meridian themes, the WHM page, the cron entry `/etc/cron.d/sslautomation` and cPanel hooks, and prints
 the installed version.
 
 Check an installation:
 
-    /usr/local/cpanel/3rdparty/bin/php /usr/local/cpanel/3rdparty/sslplugin/bin/sslplugin.php version
+    /usr/local/cpanel/3rdparty/bin/php /usr/local/cpanel/3rdparty/sslautomation/bin/sslplugin.php version
 
 Remove:
 
@@ -46,12 +56,12 @@ end. Each account's list (`~/.sslplugin/`) is left in its home folder.
 ## Where things are
 
 - **cPanel**: *SSL Certificates* in the *Security* section of every account that has the feature.
-- **WHM**: *Plugins > SSL Certificates Module*, with *Overview*, *Logs* and *Settings*. Only root (and resellers
+- **WHM**: *Plugins > SSL Automation*, with *Overview*, *Logs* and *Settings*. Only root (and resellers
   with all privileges) can open it.
 
 ## Updates
 
-The plugin looks for a new version once a day (a cron line in `/etc/cron.d/sslplugin`). A new version is shown on
+The plugin looks for a new version once a day (a cron line in `/etc/cron.d/sslautomation`). A new version is shown on
 the WHM overview and on the *Updates* page with its notes. *Install* starts the update in the background; it takes
 about a minute and the customer pages keep working meanwhile. With *Install new versions automatically* (Settings)
 the daily check installs it by itself.
@@ -74,7 +84,7 @@ nothing but a normal web request.
 
 From the command line, as root:
 
-    /usr/local/cpanel/3rdparty/bin/php /usr/local/cpanel/3rdparty/sslplugin/bin/update.php status|check|install|rollback
+    /usr/local/cpanel/3rdparty/bin/php /usr/local/cpanel/3rdparty/sslautomation/bin/update.php status|check|install|rollback
 
 ## Who may use it
 
@@ -124,10 +134,10 @@ server with your reseller **Partner Code** and **API key** (from the API setting
 Enter them in *Settings → Reseller API credentials*: one pair for live certificates and, if you use Test mode,
 one for the test environment. *Save and try the credentials* tries each pair at once.
 
-- The key is stored for root only (`/var/cpanel/sslplugin/credentials.json`, mode 0600), is never shown again and
+- The key is stored for root only (`/var/cpanel/sslautomation/credentials.json`, mode 0600), is never shown again and
   never reaches a cPanel account. Leave the key field empty to keep the saved key.
 - A cPanel account never calls the certificate service with your credentials itself. Its pages and background job
-  hand each call to a small root service (UAPI `SslPlugin::gateway` → admin binary `SslPlugin/Gateway` →
+  hand each call to a small root service (UAPI `SslAutomation::gateway` → admin binary `SslAutomation/Gateway` →
   `bin/relay.php`), which first checks that the customer's token belongs to the order, allows only the plugin's own
   calls on that one order, takes your cost out of every answer, and blocks an account for the rest of the hour
   after 30 wrong tokens.
@@ -202,10 +212,10 @@ domain is removed; the scheduler catches anything else within ten minutes.
 
 ## Where the data is
 
-- Program: `/usr/local/cpanel/3rdparty/sslplugin/`.
-- Updates: `/usr/local/cpanel/3rdparty/sslplugin-update/` (root only: the kept previous version) and
-  `/var/cpanel/sslplugin/update.json` (what the last check and update found).
-- Server settings: `/var/cpanel/sslplugin/` (readable by every account, never holds secrets), except
+- Program: `/usr/local/cpanel/3rdparty/sslautomation/`.
+- Updates: `/usr/local/cpanel/3rdparty/sslautomation-update/` (root only: the kept previous version) and
+  `/var/cpanel/sslautomation/update.json` (what the last check and update found).
+- Server settings: `/var/cpanel/sslautomation/` (readable by every account, never holds secrets), except
   `credentials.json` and `relay/` (root only: your API credentials and the relay's own records).
 - Each account's list and log: `~/.sslplugin/` in the account's home folder (only the account can read it).
 - Private keys and certificates: the account's cPanel SSL storage.
@@ -214,7 +224,7 @@ domain is removed; the scheduler catches anything else within ten minutes.
 
 As root, for one account (`<user>`):
 
-    sudo -u <user> /usr/local/cpanel/3rdparty/bin/php /usr/local/cpanel/3rdparty/sslplugin/bin/sslplugin.php <command>
+    sudo -u <user> /usr/local/cpanel/3rdparty/bin/php /usr/local/cpanel/3rdparty/sslautomation/bin/sslplugin.php <command>
 
 Commands: `version`, `store:list` (the account's certificates), `job:run` (run the account's check now),
 `reissue:run <id>`, `key:cleanup`, `store:remove <id>`.
@@ -231,4 +241,4 @@ Commands: `version`, `store:list` (the account's certificates), `job:run` (run t
   64-character tokens the validation type cannot be read, so an OV / EV order is sent without organisation
   details and the certificate authority asks the reseller for them.
 - A reseller has no overview of their accounts' certificates.
-- English only.
+- English and French only (the account's cPanel language picks one).

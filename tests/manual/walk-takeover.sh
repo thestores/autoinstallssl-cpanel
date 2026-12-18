@@ -12,7 +12,7 @@ field() { grep -B3 "value=\"$1\"" "$O" | grep -o '[0-9a-f]\{64\}' | head -1; }
 URL=$(whmapi1 create_user_session user="$U" service=cpaneld | awk '/ url:/{print $2}' | sed 's#https://[^/]*#https://127.0.0.1:2083#')
 SESS=$(echo "$URL" | grep -o 'cpsess[0-9]*')
 curl -skL -c "$J" -b "$J" -o /dev/null "$URL"
-P="https://127.0.0.1:2083/$SESS/frontend/$THEME/sslplugin/index.live.php"
+P="https://127.0.0.1:2083/$SESS/frontend/$THEME/sslautomation/index.live.php"
 
 if [ "$DO" = "claim" ]; then
     curl -sk -b "$J" -o "$O" -w 'list %{http_code} ' "$P"; notice

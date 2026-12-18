@@ -362,6 +362,7 @@ final class Reissuer
         $r->unseenSince     = 0;
         $r->reissueFailures = 0;
         $r->recheckedAt     = 0;
+        $r->confirmed       = null;
         $r->installTriedAt  = 0;
         $r->lastError       = '';
         $r->finish();

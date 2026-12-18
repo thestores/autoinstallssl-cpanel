@@ -159,6 +159,33 @@ return [
         });
         check($prover->prove($id, $order([$file]), true)['asked'], 'an hour later the button asks again');
     },
+    'prover: a check refused because the names are proven already ends the asking (Sectigo OV / EV)' => static function () use ($home, $uapi, $make, $order, $file): void {
+        $dir       = $home();
+        $transport = new FakeTransport([new HttpResponse(400, '{"message":"Vendor returns error:errorMessage=Domain has already been validated!"}'), new HttpResponse(204, '')]);
+        [$prover, $store, $id] = $make($dir, $uapi($dir), $transport);
+        $prover->prove($id, $order([$file]));
+        $store->update(static function (StoreData $d) use ($id): void {
+            $r = $d->get($id);
+            $r->proofs['example.tld']['placed_at'] = time() - 3600;
+            $r->waits['example.tld']['since']      = time() - 3600;
+            $d->put($r);
+        });
+        $result = $prover->prove($id, $order([$file]), true, true);
+        same(1, count($transport->sent), 'asked once');
+        same('proven', $result['names'][0]['state']);
+        check($result['names'][0]['proven'] === true && $result['note'] === '', 'shown as proven, no error for the job');
+        check(isset($store->read()->get($id)->confirmed['example.tld']), 'remembered');
+        $store->update(static function (StoreData $d) use ($id): void {
+            $r = $d->get($id);
+            $r->recheckedAt = time() - Prover::RECHECK_EVERY - 1;
+            $d->put($r);
+        });
+        $later = $prover->prove($id, $order([$file]), true, true);
+        same(1, count($transport->sent), 'an hour later nothing is asked again');
+        same('proven', $later['names'][0]['state']);
+        $button = $prover->prove($id, $order([$file]), true);
+        same(1, count($transport->sent), 'nor by the button');
+    },
     'prover: the background job asks only once the proof has been in place for a while' => static function () use ($home, $uapi, $make, $order, $file): void {
         $dir       = $home();
         $transport = new FakeTransport(new HttpResponse(204, ''));

@@ -8,7 +8,7 @@ use SslPlugin\Cpanel\Uapi;
 use SslPlugin\Cpanel\UapiException;
 
 /**
- * The account side of the relay: UAPI SslPlugin::gateway (packaging/cpanel/SslPlugin.pm) hands the request to the
+ * The account side of the relay: UAPI SslAutomation::gateway (packaging/cpanel/SslAutomation.pm) hands the request to the
  * root admin binary, which runs bin/relay.php with the account name cPanel reports for the caller.
  */
 final class UapiBroker implements Broker
@@ -30,7 +30,7 @@ final class UapiBroker implements Broker
         $write = $method !== 'GET';
 
         try {
-            $answer = $this->uapi->call('SslPlugin', 'gateway', ['payload' => $payload]);
+            $answer = $this->uapi->call('SslAutomation', 'gateway', ['payload' => $payload]);
         } catch (UapiException $e) {
             // the relay may have sent an order request before failing: a write is reported as possibly carried out
             throw new TransportException('relay: ' . $e->getMessage(), $write);

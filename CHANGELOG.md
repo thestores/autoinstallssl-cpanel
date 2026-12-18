@@ -2,6 +2,19 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.39.0 – 2026-12-18
+- The plugin's ID is now `sslautomation` (decided name): program in `/usr/local/cpanel/3rdparty/sslautomation/`,
+  settings in `/var/cpanel/sslautomation/`, cron `/etc/cron.d/sslautomation`, cPanel pages and Feature Manager
+  feature `sslautomation`, WHM *Plugins > SSL Automation*, UAPI module and root service `SslAutomation`, package
+  `sslautomation-cpanel-X.Y.Z.zip`. Installing over a version with the old ID moves the settings and API
+  credentials, keeps each package's feature choice and removes the old files. The accounts' own lists stay where
+  they are.
+- A check the certificate authority refuses because the names are proven already ("Domain has already been
+  validated", seen on an OV order while the organisation was still being checked) now marks those names as proven
+  and stops asking every hour.
+- Lowest supported cPanel & WHM version: 134 LTS. AutoInstall SSL 3.x stays supported for 12 months after the
+  first public release (fixes only).
+
 ## 0.38.0 – 2026-12-15
 - Organisation-validated certificates (OV / EV): when the order says it is one, the form asks for the
   organisation's legal name, address and phone (the contact's phone if left empty) and sends them with the order.

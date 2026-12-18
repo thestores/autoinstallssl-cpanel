@@ -11,7 +11,7 @@ field() { grep -o 'name="sp_form" value="[0-9a-f]*"' "$O" | grep -o '[0-9a-f]\{6
 URL=$(whmapi1 create_user_session user="$U" service=cpaneld | awk '/ url:/{print $2}' | sed 's#https://[^/]*#https://127.0.0.1:2083#')
 SESS=$(echo "$URL" | grep -o 'cpsess[0-9]*')
 curl -skL -c "$J" -b "$J" -o /dev/null "$URL"
-P="https://127.0.0.1:2083/$SESS/frontend/$THEME/sslplugin/index.live.php"
+P="https://127.0.0.1:2083/$SESS/frontend/$THEME/sslautomation/index.live.php"
 
 echo "== old certificate"; curl -sk -b "$J" -o "$O" -w '%{http_code} ' "$P?page=view&id=$OLD"; txt 200; echo; echo -n "   notices: "; notice
 echo "   order ends: $(sed -e 's/<[^>]*>/ /g' "$O" | tr -s ' \n' ' ' | grep -o 'Order ends [0-9A-Za-z ]\{0,14\}' | head -1) | renew links: $(grep -c 'page=renew' "$O")"

@@ -29,7 +29,7 @@ use SslPlugin\Version;
  */
 final class Relay
 {
-    public const DIR = '/var/cpanel/sslplugin/relay';
+    public const DIR = '/var/cpanel/sslautomation/relay';
     public const MAX_FAILURES = 30;
     public const VERIFY_TTL = 43200;
     public const MAX_BODY = 1048576;

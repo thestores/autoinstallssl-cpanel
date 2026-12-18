@@ -1,10 +1,10 @@
 #!/usr/local/cpanel/3rdparty/bin/perl
 
-# SSL plugin (CP-40) - admin binary. cPanel runs it AS ROOT when a cPanel account calls UAPI SslPlugin::gateway.
+# SSL plugin (CP-40) - admin binary. cPanel runs it AS ROOT when a cPanel account calls UAPI SslAutomation::gateway.
 # It passes the request to the plugin's root relay together with the account name cPanel reports for the
 # caller; the account never sees the API credentials.
 
-package bin::admin::SslPlugin::Gateway;
+package bin::admin::SslAutomation::Gateway;
 
 use strict;
 use warnings;
@@ -14,7 +14,7 @@ use parent 'Cpanel::AdminBin::Script::Call';
 use Cpanel::SafeRun::Object ();
 
 my $PHP   = '/usr/local/cpanel/3rdparty/bin/php';
-my $RELAY = '/usr/local/cpanel/3rdparty/sslplugin/bin/relay.php';
+my $RELAY = '/usr/local/cpanel/3rdparty/sslautomation/bin/relay.php';
 
 __PACKAGE__->run( alarm => 295 ) if !caller;
 

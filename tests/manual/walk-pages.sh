@@ -10,7 +10,7 @@ txt() { sed -e 's/<script[^>]*>.*<\/script>//g' -e 's/<[^>]*>/ /g' "$O" | tr -s 
 URL=$(whmapi1 create_user_session user="$U" service=cpaneld | awk '/ url:/{print $2}' | sed 's#https://[^/]*#https://127.0.0.1:2083#')
 SESS=$(echo "$URL" | grep -o 'cpsess[0-9]*')
 curl -skL -c "$J" -b "$J" -o /dev/null "$URL"
-P="https://127.0.0.1:2083/$SESS/frontend/$THEME/sslplugin"
+P="https://127.0.0.1:2083/$SESS/frontend/$THEME/sslautomation"
 
 echo "== css: $(curl -sk -b "$J" -o /dev/null -w '%{http_code} %{content_type} %{size_download} bytes' "$P/assets/sslplugin.css")"
 echo "== list (first use)";  curl -sk -b "$J" -o "$O" -w '%{http_code} ' "$P/index.live.php"; txt 260; echo

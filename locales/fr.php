@@ -7,6 +7,7 @@ declare(strict_types=1);
  * Keep in step with the code: tests/LangTest.php fails on a missing or unused entry; tools/i18n.php fr lists them.
  */
 return [
+    'The certificate authority has already accepted the proof. The certificate is issued once its other checks are done.' => 'L\'autorité de certification a déjà accepté la preuve. Le certificat est émis une fois ses autres vérifications terminées.',
     'Organisation' => 'Organisation',
     'This certificate shows your organisation\'s name. The certificate authority checks the organisation in official registers and calls its phone number before issuing, which usually takes a few days. Enter the details exactly as registered.' => 'Ce certificat affiche le nom de votre organisation. L\'autorité de certification vérifie l\'organisation dans les registres officiels et appelle son numéro de téléphone avant l\'émission, ce qui prend généralement quelques jours. Saisissez les informations exactement comme elles sont enregistrées.',
     'This certificate shows your organisation\'s name. The certificate authority checks the organisation in official registers and may call its phone number before issuing, which usually takes one to three days. Enter the details exactly as registered.' => 'Ce certificat affiche le nom de votre organisation. L\'autorité de certification vérifie l\'organisation dans les registres officiels et peut appeler son numéro de téléphone avant l\'émission, ce qui prend généralement un à trois jours. Saisissez les informations exactement comme elles sont enregistrées.',

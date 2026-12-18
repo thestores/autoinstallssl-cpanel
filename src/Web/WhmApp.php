@@ -41,7 +41,7 @@ final class WhmApp
         private readonly \Closure $startScheduler,
         private readonly string $settingsFile = Config::FILE,
         private readonly string $indexFile = Index::FILE,
-        private readonly string $cronFile = '/etc/cron.d/sslplugin',
+        private readonly string $cronFile = '/etc/cron.d/sslautomation',
         private readonly string $autosslFile = '/var/cpanel/autossl.json',
         private readonly string $logDir = LogBook::DIR,
         private readonly string $cpanelVersionFile = '/usr/local/cpanel/version',

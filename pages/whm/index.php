@@ -9,7 +9,7 @@ declare(strict_types=1);
  */
 
 require_once '/usr/local/cpanel/php/WHM.php';
-require '/usr/local/cpanel/3rdparty/sslplugin/src/Autoload.php';
+require '/usr/local/cpanel/3rdparty/sslautomation/src/Autoload.php';
 
 use SslPlugin\Branding\Logo;
 use SslPlugin\Config;
@@ -22,7 +22,7 @@ if (getenv('REMOTE_USER') !== 'root') {
     exit('Only the root user can open this page.');
 }
 
-const SP_CORE = '/usr/local/cpanel/3rdparty/sslplugin';
+const SP_CORE = '/usr/local/cpanel/3rdparty/sslautomation';
 
 $guard = FormGuard::fromEnvironment();
 $view  = new View(SP_CORE . '/templates', ['self' => WhmApp::SELF, 'guard' => $guard]);
@@ -79,7 +79,7 @@ try {
     }
     $content = $app->handle((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'), $_GET, $_POST, $uploads);
 } catch (Throwable $e) {
-    error_log('sslplugin: ' . get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+    error_log('sslautomation: ' . get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
     $content = $view->render('cpanel/problem', ['title' => 'Something went wrong', 'text' => 'The page could not be shown.', 'code' => 'WHM-PAGE']);
 }
 

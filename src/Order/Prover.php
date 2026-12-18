@@ -138,6 +138,9 @@ final class Prover
         $proofs  = $record->proofs ?? [];
         $waits   = $record->waits ?? [];
         $mailed  = $record->mailed ?? [];
+        // names the authority already said were proven (Sectigo OV / EV: the domain is done, the organisation not yet,
+        // while the order answer still shows the name open): asking again only brings the same refusal
+        $confirmed = $record->confirmed ?? [];
         $now     = time();
         $rows    = [];
         $fresh   = false;
@@ -147,8 +150,9 @@ final class Prover
 
         foreach ($snapshot->domains as $domain) {
             $row = ['name' => $domain->name, 'method' => $domain->method, 'state' => self::STATE_WAITING, 'note' => ''];
-            if ($domain->isValidated()) {
+            if ($domain->isValidated() || isset($confirmed[$domain->name])) {
                 $row['state'] = self::STATE_PROVEN;
+                $row['proven'] = true;
             } elseif ($domain->method === DomainState::METHOD_EMAIL) {
                 $row['state'] = self::STATE_EMAIL;
                 $row['email'] = $domain->email;
@@ -228,21 +232,30 @@ final class Prover
                     $this->client->recheckValidation(Token::parse($record->token), $open);
                     $asked = true;
                 } catch (GatewayException $e) {
-                    $note = Lang::t('The certificate authority could not be asked to check right now. It also checks on its own from time to time.');
+                    if (self::alreadyProven($e)) {
+                        foreach ($open as $name) {
+                            $confirmed[$name] = $now;
+                        }
+                        $rows = array_map(static fn (array $r): array => in_array($r['name'], $open, true) ? ['state' => self::STATE_PROVEN, 'proven' => true] + $r : $r, $rows);
+                        $note = $fallback ? '' : Lang::t('The certificate authority has already accepted the proof. The certificate is issued once its other checks are done.');
+                    } else {
+                        $note = Lang::t('The certificate authority could not be asked to check right now. It also checks on its own from time to time.');
+                    }
                 }
                 $last = time();
             }
         }
 
         $waits = array_intersect_key($waits, array_flip(array_map(static fn (DomainState $d): string => $d->name, $snapshot->domains)));
-        if ($fresh || $last !== $record->recheckedAt || ($record->proofs ?? []) !== $proofs || ($record->waits ?? []) !== $waits || ($record->mailed ?? []) !== $mailed) {
-            $this->store->update(static function (StoreData $data) use ($recordId, $proofs, $last, $waits, $mailed): void {
+        if ($fresh || $last !== $record->recheckedAt || ($record->confirmed ?? []) !== $confirmed || ($record->proofs ?? []) !== $proofs || ($record->waits ?? []) !== $waits || ($record->mailed ?? []) !== $mailed) {
+            $this->store->update(static function (StoreData $data) use ($recordId, $proofs, $last, $waits, $mailed, $confirmed): void {
                 $current = $data->get($recordId);
                 if ($current !== null) {
                     $current->proofs      = $proofs === [] ? null : $proofs;
                     $current->waits       = $waits === [] ? null : $waits;
                     $current->mailed      = $mailed === [] ? null : $mailed;
                     $current->recheckedAt = $last;
+                    $current->confirmed   = $confirmed === [] ? null : $confirmed;
                     $data->put($current);
                 }
             });
@@ -447,6 +460,12 @@ final class Prover
      * @param array<string,mixed>|null $proof
      * @return bool true when this proof was not known before
      */
+    /** The authority refused a check because the names are proven already (Sectigo: "Domain has already been validated!") */
+    private static function alreadyProven(GatewayException $e): bool
+    {
+        return $e->kind === GatewayException::KIND_REFUSED && preg_match('/already\s+(been\s+)?validated/i', $e->gatewayMessage) === 1;
+    }
+
     private function remember(array &$proofs, string $name, ?array $proof): bool
     {
         if ($proof === null) {
