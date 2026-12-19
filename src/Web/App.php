@@ -472,6 +472,7 @@ final class App
 
             return $this->view->render('cpanel/proof', $state);
         }
+        $this->prover()->chosen($id, $name);
         $told = match ($choice) {
             DomainState::METHOD_EMAIL => Lang::t('An approval e-mail goes to {address}. Open it and follow the link.', ['address' => $email]),
             DomainState::METHOD_DNS   => ($zone['local'] ?? false) === true ? Lang::t('We add the DNS record for you.') : Lang::t('Add the DNS record shown below where the DNS of the domain is managed.'),
