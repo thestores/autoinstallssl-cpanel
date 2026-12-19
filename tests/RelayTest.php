@@ -11,6 +11,7 @@ use SslPlugin\Gateway\Relay;
 use SslPlugin\Gateway\RelayBroker;
 use SslPlugin\Gateway\Token;
 use SslPlugin\Gateway\TransportException;
+use SslPlugin\Order\Snapshot;
 use SslPlugin\View\View;
 use SslPlugin\Web\FormGuard;
 use SslPlugin\Web\WhmApp;
@@ -158,6 +159,61 @@ return [
         same(200, $answer['status'], 'no list: the answer stays as it is');
         check(!isset(json_decode($answer['body'], true)['items'][0]['product']), 'no product block');
     },
+    'relay: a waiting OV / EV order answer says how far the organisation\'s check is, and nothing else of it' => static function () use ($tss, $creds, $request, $dir): void {
+        $d        = $dir();
+        $order    = static fn (string $status = 'pending'): HttpResponse => new HttpResponse(200, (string)json_encode([
+            'order' => ['id' => 459497, 'status' => $status],
+            'items' => [['id' => 459497, 'product_id' => 'ov_one', 'organization' => ['id' => 303788], 'token' => $tss]],
+        ]));
+        $products = new HttpResponse(200, (string)json_encode([['id' => 'ov_one', 'category' => 'tls', 'validation' => 'OV'], ['id' => 'positivemdcssl', 'category' => 'tls', 'validation' => 'DV']]));
+        $org      = static fn (string $status): HttpResponse => new HttpResponse(200, (string)json_encode(['status' => 'active', 'name' => 'Secret Name Ltd', 'phone' => '+100',
+            'validations' => [['category' => 'cs', 'type' => 'OV', 'status' => 'active'], ['category' => 'tls', 'type' => 'EV', 'status' => 'active'], ['category' => 'tls', 'type' => 'OV', 'status' => $status]]]));
+
+        $transport = new FakeTransport([$order(), $order(), $products, $org('pending')]);
+        $answer    = (new Relay($transport, new Environment(), $creds, $d))->handle('alice', $request($tss));
+        same(['id' => 303788, 'validation' => ['type' => 'OV', 'status' => 'pending']], json_decode($answer['body'], true)['items'][0]['organization']);
+        same('https://my.gogetssl.com/whmcs/v2/organizations/303788', $transport->sent[3]['url']);
+        check(str_contains(implode('|', $transport->sent[3]['headers']), 'Authorization: TSS 12345678:'), 'read with the credentials');
+        check(!str_contains($answer['body'], 'Secret Name') && !str_contains($answer['body'], '+100'), 'no details of the organisation');
+        same(Snapshot::ORG_PENDING, Snapshot::fromGateway(json_decode($answer['body'], true))->orgCheck);
+
+        // remembered for a while: no second read
+        $transport = new FakeTransport([$order()]);
+        $answer    = (new Relay($transport, new Environment(), $creds, $d))->handle('alice', $request($tss));
+        same(1, count($transport->sent));
+        same('pending', json_decode($answer['body'], true)['items'][0]['organization']['validation']['status']);
+
+        // read again once the time is over
+        $file = $d . '/organizations-' . Environment::PRODUCTION . '.json';
+        $old  = json_decode((string)file_get_contents($file), true);
+        $old['303788']['time'] -= Relay::ORG_TTL + 1;
+        file_put_contents($file, json_encode($old));
+        $transport = new FakeTransport([$order(), $org('active')]);
+        $answer    = (new Relay($transport, new Environment(), $creds, $d))->handle('alice', $request($tss));
+        same(Snapshot::ORG_DONE, Snapshot::fromGateway(json_decode($answer['body'], true))->orgCheck);
+
+        // an issued order: not asked at all
+        $transport = new FakeTransport([$order('active')]);
+        (new Relay($transport, new Environment(), $creds, $d))->handle('alice', $request($tss));
+        same(1, count($transport->sent));
+
+        // a refused read: the answer stays as it is, and the refusal is remembered too
+        $d2        = $dir();
+        $transport = new FakeTransport([$order(), $order(), $products, new HttpResponse(400, '{"code":"TSS-9002","message":"x"}'), $order()]);
+        $relay     = new Relay($transport, new Environment(), $creds, $d2);
+        $answer    = $relay->handle('alice', $request($tss));
+        same(['id' => 303788], json_decode($answer['body'], true)['items'][0]['organization']);
+        same('', Snapshot::fromGateway(json_decode($answer['body'], true))->orgCheck);
+        $relay->handle('alice', $request($tss));
+        same(5, count($transport->sent), 'no second try within the time');
+
+        // a DV order never asks, whatever the answer names
+        $dv = new HttpResponse(200, (string)json_encode(['order' => ['id' => 459497, 'status' => 'pending'], 'items' => [['id' => 459497, 'product_id' => 'positivemdcssl', 'organization' => ['id' => 5], 'token' => $tss]]]));
+        $transport = new FakeTransport([$dv]);
+        (new Relay($transport, new Environment(), $creds, $d))->handle('alice', $request($tss));
+        same(1, count($transport->sent));
+    },
+
     'relay: no credentials, or refused ones, give the setup answer, never a token error' => static function () use ($tss, $creds, $order, $request, $dir): void {
         $transport = new FakeTransport(new HttpResponse(200, '{}'));
         $answer    = (new Relay($transport, new Environment(Environment::SANDBOX), $creds, $dir()))->handle('alice', $request($tss));

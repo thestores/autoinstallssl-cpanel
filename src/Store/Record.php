@@ -108,6 +108,8 @@ final class Record
     public ?array $san = null;
     /** the product's rules, where the Gateway answer carries them (Snapshot::$product); null = not known @var array<string,mixed>|null */
     public ?array $product = null;
+    /** OV / EV: the organisation's check as the Gateway last said: Snapshot::ORG_PENDING, ORG_DONE or '' = not known */
+    public string $orgCheck = '';
     /** the period the order was bought for, in months, as the Gateway last said; 0 = not known */
     public int $termMonths = 0;
 
@@ -142,7 +144,7 @@ final class Record
         'proofs' => 'proofs', 'rechecked_at' => 'recheckedAt', 'install_tried_at' => 'installTriedAt',
         'reissue_tried_at' => 'reissueTriedAt', 'reissue_failures' => 'reissueFailures',
         'unseen_since' => 'unseenSince', 'lost_sites_at' => 'lostSitesAt', 'files_seen_at' => 'filesSeenAt', 'foreign' => 'foreign', 'manage' => 'manage',
-        'order_ends_at' => 'orderEndsAt', 'renews' => 'renews', 'replaced_by' => 'replacedBy', 'away' => 'away', 'choices' => 'choices', 'san' => 'san', 'product' => 'product', 'term_months' => 'termMonths',
+        'order_ends_at' => 'orderEndsAt', 'renews' => 'renews', 'replaced_by' => 'replacedBy', 'away' => 'away', 'choices' => 'choices', 'san' => 'san', 'product' => 'product', 'org_check' => 'orgCheck', 'term_months' => 'termMonths',
         'pending_since' => 'pendingSince', 'waits' => 'waits', 'confirmed' => 'confirmed', 'mailed' => 'mailed', 'problem_since' => 'problemSince', 'alerts' => 'alerts',
         'created_at' => 'createdAt', 'updated_at' => 'updatedAt', 'checked_at' => 'checkedAt', 'last_error' => 'lastError',
     ];
