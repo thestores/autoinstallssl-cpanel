@@ -46,4 +46,26 @@ return [
         same(false, str_contains((string)file_get_contents($dir . '/message'), 'z@y.tld'));
         $clean($dir);
     },
+    'mail: a designed mail carries the plain text, the HTML and the logo beside it' => static function () use ($fake, $clean): void {
+        [$bin, $dir] = $fake();
+        $png         = "\x89PNG\r\n\x1a\n" . str_repeat('x', 40);
+        same(true, (new SendmailMailer('Hosting Co', $bin))->sendHtml('a@b.tld', 'Subject', "Plain words", '<p>Rich words</p>', [], ['logo@x' => ['type' => 'image/png', 'bytes' => $png]]));
+        $message = (string)file_get_contents($dir . '/message');
+        check((bool)preg_match('/^Content-Type: multipart\/related; boundary="(rel-[0-9a-f]+)"$/m', $message, $rel), 'related wraps the whole mail');
+        check((bool)preg_match('/^Content-Type: multipart\/alternative; boundary="(alt-[0-9a-f]+)"$/m', $message, $alt), 'text and HTML are alternatives');
+        same(1, substr_count($message, '--' . $rel[1] . '--'));
+        same(1, substr_count($message, '--' . $alt[1] . '--'));
+        check(str_contains($message, "Content-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n\nPlain words\n"), 'the plain text is readable as it is');
+        check(str_contains($message, base64_encode('<p>Rich words</p>')), 'the HTML is base64, so no line is ever too long');
+        check(str_contains($message, "Content-ID: <logo@x>") && str_contains($message, chunk_split(base64_encode($png), 76, "\n")), 'the logo is inside');
+        check(strpos($message, 'text/plain') < strpos($message, 'text/html'), 'plain text first, the preferred HTML last');
+        $clean($dir);
+    },
+    'mail: without pictures only the two texts, and a picture of another kind is left out' => static function () use ($fake, $clean): void {
+        [$bin, $dir] = $fake();
+        same(true, (new SendmailMailer('', $bin))->sendHtml('a@b.tld', 'S', 'T', '<b>H</b>', [], ['bad id>' => ['type' => 'image/png', 'bytes' => 'x'], 'svg@x' => ['type' => 'image/svg+xml', 'bytes' => '<svg/>']]));
+        $message = (string)file_get_contents($dir . '/message');
+        check(str_contains($message, 'Content-Type: multipart/alternative;') && !str_contains($message, 'multipart/related') && !str_contains($message, 'Content-ID'), 'no pictures');
+        $clean($dir);
+    },
 ];

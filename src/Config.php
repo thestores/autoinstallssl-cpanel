@@ -51,6 +51,22 @@ final class Config
         return \SslPlugin\Branding\Logo::dataUri($this->dir, (string)($this->data['logo'] ?? ''));
     }
 
+    /**
+     * The logo as a picture for an e-mail; null when there is none or it is a WebP picture, which many mail
+     * programs cannot show (the mail then carries the brand name instead).
+     *
+     * @return array{type:string,bytes:string}|null
+     */
+    public function logoImage(): ?array
+    {
+        if (!preg_match('#^data:(image/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$#', $this->logo(), $match)) {
+            return null;
+        }
+        $bytes = base64_decode($match[2], true);
+
+        return is_string($bytes) && $bytes !== '' ? ['type' => $match[1], 'bytes' => $bytes] : null;
+    }
+
     /** Accent colour as #rrggbb, or '' for the default. Anything else is ignored: it ends up in a style attribute. */
     public function accentColour(): string
     {

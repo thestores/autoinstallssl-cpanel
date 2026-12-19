@@ -3,6 +3,11 @@
 Short public list. 0.41.0 is the first signed release package (self-update); earlier versions were development
 versions installed with `packaging/install.sh`.
 
+## 0.42.0 – 2026-12-19
+- New: alert e-mails are HTML mails with the hosting provider's logo and accent colour (WHM → Branding), with the
+  same text as plain text beside them for mail programs that show no HTML. A WebP logo is left out of the mail.
+- Tried: CloudLinux OS 9 with CageFS on for the accounts; nothing has to be added to CageFS.
+
 ## 0.41.0 – 2026-12-19
 - New: a cPanel account can connect its own ACME subscription (*Certificates → ACME subscription*): paste the
   ACME server address, EAB key ID and HMAC key from the seller's subscription page, accept the certificate
