@@ -220,7 +220,7 @@ Next to the server-wide AutoSSL provider above, each cPanel account can connect 
 shows for it. The plugin's own ACME client then issues and renews a certificate per website (domain + `www`,
 http-01 file proof), in the account's unattended run, as the account; nothing goes through root or the
 reseller's credentials. Settings and the ACME account key stay in the account's plugin folder
-(`~/.sslautomation/acme.json`, `acme-state.json`, mode 0600). Websites with a token certificate order are left to
+(`~/.sslplugin/acme.json`, `acme-state.json`, mode 0600). Websites with a token certificate order are left to
 that order. The WHM overview lists these certificates with the account's other ones.
 
 ## Working beside cPanel's own SSL tools
