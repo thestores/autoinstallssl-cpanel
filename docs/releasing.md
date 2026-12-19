@@ -9,7 +9,7 @@ release from being installed as another.
 
        node tools/release.js X.Y.Z
 
-   It builds `dist/X.Y.Z/sslautomation-cpanel-X.Y.Z.zip` from the tag (never from the working folder), lists every file
+   It builds `dist/X.Y.Z/sslplugin-cpanel-X.Y.Z.zip` from the tag (never from the working folder), lists every file
    with its SHA-256 in `release.json` and signs it into `release.json.sig`.
 3. Publish:
 
