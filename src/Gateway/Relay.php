@@ -21,7 +21,8 @@ use SslPlugin\Version;
  *    another order or another endpoint,
  *  - wrong tokens are counted per account and refused after MAX_FAILURES an hour,
  *  - the reseller's cost (order.total_amount, tax) and the token are taken out of every answer,
- *  - an order answer gets the product's own rules from the reseller's product list (withProduct()).
+ *  - an order answer gets the product's own rules from the reseller's product list (withProduct()),
+ *  - a waiting OV / EV order answer gets the state of the organisation's check (withOrganization()).
  *
  * Answers look like the Gateway's own, so the account side handles them exactly as before. Two answers are the
  * relay's own: 503 {code: SETUP} when no credentials are saved or they are refused, and 401 {code: AUX-1} for a
@@ -34,6 +35,9 @@ final class Relay
     public const VERIFY_TTL = 43200;
     public const MAX_BODY = 1048576;
     public const PRODUCTS_TTL = 86400;
+    public const ORG_TTL = 600;
+    /** order status words of an order no certificate was issued for yet */
+    private const WAITING = ['pending', 'processing', 'incomplete', 'new', 'awaiting'];
 
     /** method => allowed sub-paths: exactly the calls Client makes */
     private const CALLS = [
@@ -135,6 +139,7 @@ final class Relay
         $body = self::clean($answer->body);
         if ($method === 'GET' && $suffix === '' && $answer->status === 200) {
             $body = $this->withProduct($body, $token, $mode, $header);
+            $body = $this->withOrganization($body, $token, $mode, $header);
         }
 
         return ['status' => $answer->status, 'body' => $body];
@@ -158,6 +163,57 @@ final class Relay
             return $body;
         }
         $data['items'][0]['product'] = $product;
+
+        return (string)json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    }
+
+    /**
+     * Adds items[0].organization.validation = {type, status} to the answer of an OV / EV order that still waits: how
+     * far the certificate authority is with checking the organisation. Read with the credentials by the organisation
+     * ID the confirmed order itself names, so an account learns about no other organisation; nothing but the two
+     * words is passed on. Where organisations are not kept (the read is refused) the answer stays as it is. One
+     * read per organisation in ORG_TTL, a refusal included.
+     */
+    private function withOrganization(string $body, Token $token, string $mode, string $header): string
+    {
+        $data = json_decode($body, true);
+        $item = is_array($data) && is_array($data['items'][0] ?? null) ? $data['items'][0] : [];
+        $type = strtoupper((string)($item['product']['validation'] ?? ''));
+        $id   = $item['organization']['id'] ?? null;
+        if (!in_array($type, ['OV', 'EV'], true) || !is_int($id) || $id <= 0
+            || !in_array(strtolower((string)($data['order']['status'] ?? '')), self::WAITING, true)) {
+            return $body;
+        }
+        $file  = 'organizations-' . $mode . '.json';
+        $known = $this->readJson($file)[(string)$id] ?? null;
+        if (!is_array($known) || ($known['type'] ?? '') !== $type || time() - (int)($known['time'] ?? 0) >= self::ORG_TTL) {
+            $status = '';
+            try {
+                $answer = $this->transport->send('GET', $this->environment->baseUrl($token) . '/organizations/' . $id, ['Accept: application/json', 'Authorization: ' . $header, 'User-Agent: cpanel-plugin/' . Version::current()], null, Client::READ_TIMEOUT);
+                $rows   = $answer->status === 200 ? (json_decode($answer->body, true)['validations'] ?? null) : null;
+                foreach (is_array($rows) ? $rows : [] as $row) {
+                    if (is_array($row) && ($row['category'] ?? 'tls') === 'tls' && strtoupper((string)($row['type'] ?? '')) === $type
+                        && is_string($row['status'] ?? null) && preg_match('/^[a-z][a-z _-]{0,30}$/D', strtolower($row['status']))) {
+                        $status = strtolower($row['status']);
+                        break;
+                    }
+                }
+            } catch (TransportException) {
+                $status = '';
+            }
+            $known = ['time' => time(), 'type' => $type, 'status' => $status];
+            $this->updateJson($file, static function (array $old) use ($id, $known): array {
+                // organisations nobody asked about for a day are forgotten
+                $old = array_filter($old, static fn ($row): bool => is_array($row) && time() - (int)($row['time'] ?? 0) < 86400);
+                $old[(string)$id] = $known;
+
+                return $old;
+            });
+        }
+        if ($known['status'] === '') {
+            return $body;
+        }
+        $data['items'][0]['organization']['validation'] = ['type' => $type, 'status' => $known['status']];
 
         return (string)json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }

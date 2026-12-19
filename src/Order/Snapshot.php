@@ -23,6 +23,9 @@ final class Snapshot
     public const STAGE_UNKNOWN = 'unknown';
 
     private const ENDED  = ['cancelled', 'canceled', 'refunded', 'rejected', 'revoked', 'expired', 'declined', 'failed'];
+    public const ORG_PENDING = 'pending';
+    public const ORG_DONE    = 'done';
+
     private const ISSUED = ['active', 'issued', 'valid', 'completed'];
     private const OPEN   = ['pending', 'processing', 'incomplete', 'new', 'awaiting', 'unpaid'];
 
@@ -54,6 +57,11 @@ final class Snapshot
          * @var array{validation:string,wildcard:string,dcv:string[]}|null
          */
         public readonly ?array $product = null,
+        /**
+         * OV / EV orders: how far the certificate authority is with checking the organisation, where the answer says
+         * (items[].organization.validation, added by the root relay): ORG_PENDING, ORG_DONE or '' = not known.
+         */
+        public readonly string $orgCheck = '',
     ) {
     }
 
@@ -94,6 +102,7 @@ final class Snapshot
             $item === [] ? null : self::san($item['san'] ?? null),
             is_int($item['term'] ?? null) && $item['term'] > 0 && $item['term'] <= 120 ? $item['term'] : 0,
             self::product($item['product'] ?? null),
+            self::orgCheck($item['organization']['validation']['status'] ?? null),
         );
     }
 
@@ -144,6 +153,16 @@ final class Snapshot
             'wildcard'   => $wildcard === false ? 'no' : ($wildcard === true ? ($single === false ? 'only' : 'yes') : ''),
             'dcv'        => array_values(array_filter(array_map(static fn ($m): string => is_string($m) ? strtolower($m) : '', (array)($block['dcv'] ?? [])))),
         ];
+    }
+
+    private static function orgCheck(mixed $status): string
+    {
+        $status = is_string($status) ? strtolower(trim($status)) : '';
+        if (in_array($status, ['active', 'valid', 'validated', 'approved', 'completed'], true)) {
+            return self::ORG_DONE;
+        }
+
+        return in_array($status, ['pending', 'processing', 'in progress', 'in_progress', 'submitted', 'started'], true) ? self::ORG_PENDING : '';
     }
 
     private static function time(mixed $text): int

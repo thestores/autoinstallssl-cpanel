@@ -927,8 +927,9 @@ final class App
             'renews'    => $renews !== null && !Renewal::retired($renews) ? ['id' => $renews->id, 'name' => (string)($renews->names[0] ?? '')] : null,
             'orderEnds' => View::date($record->orderEndsAt),
             'orderTerm' => View::term($record->termMonths),
-            // OV / EV: the certificate authority checks the organisation too; no status for it comes with the order
+            // OV / EV: the certificate authority checks the organisation too; how far it is, is known for some orders only
             'orgCheck'  => in_array($record->product['validation'] ?? '', ['OV', 'EV'], true) ? (string)$record->product['validation'] : '',
+            'orgDone'   => $record->orgCheck === Snapshot::ORG_DONE,
             'id'        => $record->id,
             'title'     => $record->names[0] ?? Lang::t('New certificate'),
             'status'    => Status::of($record, ($renewal['successor'] ?? '') !== ''),

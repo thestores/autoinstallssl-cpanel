@@ -24,6 +24,8 @@ return [
     'Please enter the state, province or region.' => 'Veuillez saisir l\'état, la province ou la région.',
     'Please enter the postal code.' => 'Veuillez saisir le code postal.',
     'Please enter the two-letter country code, for example DE.' => 'Veuillez saisir le code pays à deux lettres, par exemple FR.',
+    'The organisation is confirmed' => 'L\'organisation est confirmée',
+    'The certificate authority has finished checking your organisation. The certificate is issued once every domain name is proven too.' => 'L\'autorité de certification a terminé la vérification de votre organisation. Le certificat est émis dès que chaque nom de domaine est validé lui aussi.',
     'The organisation is being checked' => 'L\'organisation est en cours de vérification',
     'Besides the domain names, the certificate authority checks your organisation in official registers and may call its phone number or write to the contact. This usually takes one to three days, a few more for EV. Please answer them; nothing else is needed here.' => 'En plus des noms de domaine, l\'autorité de certification vérifie votre organisation dans les registres officiels et peut appeler son numéro de téléphone ou écrire au contact. Cela prend généralement un à trois jours, quelques jours de plus pour un EV. Merci de leur répondre ; rien d\'autre n\'est nécessaire ici.',
     'This certificate is a {wildcard}: it protects every subdomain of the chosen domain (*.domain). A wildcard is always proven with a DNS record.' => 'Ce certificat est un {wildcard} : il protège tous les sous-domaines du domaine choisi (*.domaine). Un wildcard est toujours vérifié par un enregistrement DNS.',
