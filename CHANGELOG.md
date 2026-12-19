@@ -6,6 +6,11 @@ versions installed with `packaging/install.sh`.
 ## 0.42.1 – not released yet
 - Logs and printouts never carry what the seller charged for an order (total, tax, prices), whatever the
   Gateway's answer holds.
+- OV / EV: while the order waits, the certificate page says whether the organisation is confirmed yet (TheSSLStore
+  orders, from the order answer through the server's relay).
+- An extra name the customer wanted proven by DNS record, which the order later shows with a file, is changed back
+  to DNS once.
+- A certificate that a newer order replaced no longer shows "Installed on".
 
 ## 0.42.0 – 2026-12-19
 - New: alert e-mails are HTML mails with the hosting provider's logo and accent colour (WHM → Branding), with the
