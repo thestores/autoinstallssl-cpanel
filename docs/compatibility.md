@@ -33,7 +33,7 @@ certificates; no production server has run it yet.
 | | Status |
 | --- | --- |
 | File | Tried |
-| DNS record, DNS on this server | Tried |
+| DNS record, DNS on this server | Tried; also live end to end 2026-12-19 (Sectigo CNAME into the local zone, served by PowerDNS, certificate issued about 7 minutes after the order, record removed after) |
 | DNS record, DNS elsewhere (record shown to the customer) | Tried |
 | Changing the way for a waiting name | Tried |
 | Approval e-mail as fallback for a DNS record, sending it again | Tried |
