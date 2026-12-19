@@ -1,6 +1,7 @@
 # Changelog
 
-Short public list. All versions so far are development versions; there is no release package yet.
+Short public list. 0.41.0 is the first signed release package (self-update); earlier versions were development
+versions installed with `packaging/install.sh`.
 
 ## 0.41.0 – 2026-12-19
 - New: a cPanel account can connect its own ACME subscription (*Certificates → ACME subscription*): paste the
