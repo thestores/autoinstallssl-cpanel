@@ -8,7 +8,7 @@ certificates; no production server has run it yet.
 | | Status |
 | --- | --- |
 | cPanel & WHM 138, AlmaLinux 9, cPanel's PHP 8.4 | Tried |
-| cPanel & WHM 134 LTS, the lowest version supported | Not tried yet |
+| cPanel & WHM 134 LTS, the lowest version supported | Install tried (11.134.0.94, 2026-12-19): signed package, pages, WHM page, hooks, AutoSSL provider, self-update; plugin PHP 8.4.29 as on 138; Jupiter only (134 has no Meridian). Customer pages not walked yet (test server had no licence) |
 | cPanel & WHM older than 134 | Not supported: those servers keep AutoInstall SSL 3.x |
 | CloudLinux, other operating systems cPanel supports | Not tried |
 | Jupiter theme | Tried |

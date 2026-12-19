@@ -32,9 +32,13 @@ service (it cannot read the old plugin's orders yet).
 
 ## Install, update, remove
 
-There is no release package yet. From an unpacked copy of the plugin, as root:
+Signed release packages are on the CDN; `release.json` there names the newest one. As root:
 
+    cd /root && curl -fsSO https://ggssl.com/cdn/releases/cpanel-unified/X.Y.Z/sslplugin-cpanel-X.Y.Z.zip
+    mkdir sslplugin-X.Y.Z && cd sslplugin-X.Y.Z && unzip -q ../sslplugin-cpanel-X.Y.Z.zip
     bash packaging/install.sh
+
+The same script also works from a copy of the repository.
 
 Running the install script of a newer version over an older one also updates it (see *Updates* below for the
 update from inside WHM). Settings and the accounts' certificates are kept. The script puts the program in `/usr/local/cpanel/3rdparty/sslautomation/`, the pages in the
