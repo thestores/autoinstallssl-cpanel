@@ -250,7 +250,7 @@ $renewBtns  = ($renewal['url'] !== '' ? '<a class="sp-btn sp-btn--primary" href=
                 <dt><?= $t('Replaced automatically') ?></dt>
                 <dd><?= $t('No: it is the last one of this order') ?></dd>
 <?php endif; ?>
-<?php if (is_array($installed['sites'] ?? null) && $installed['sites'] !== []): ?>
+<?php if (is_array($installed['sites'] ?? null) && $installed['sites'] !== [] && ($retiredBy ?? null) === null): ?>
                 <dt><?= $t('Installed on') ?></dt>
                 <dd><?= $e(implode(', ', array_map('strval', $installed['sites']))) ?></dd>
 <?php endif; ?>
