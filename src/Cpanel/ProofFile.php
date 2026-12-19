@@ -16,11 +16,16 @@ use SslPlugin\I18n\Lang;
 final class ProofFile implements \SslPlugin\Panel\ProofFiles
 {
     public const FOLDER = '.well-known/pki-validation';
+    /** where an ACME server looks for its http-01 file */
+    public const ACME_FOLDER = '.well-known/acme-challenge';
 
     private readonly string $home;
 
-    public function __construct(string $home)
+    public function __construct(string $home, private readonly string $folder = self::FOLDER)
     {
+        if ($folder !== self::FOLDER && $folder !== self::ACME_FOLDER) {
+            throw new \InvalidArgumentException('Unknown proof folder');
+        }
         $real       = realpath($home);
         $this->home = $real === false ? '' : rtrim($real, '/');
     }
@@ -56,10 +61,10 @@ final class ProofFile implements \SslPlugin\Panel\ProofFiles
     {
         $folder = dirname($path);
         $real   = realpath($folder);
-        if ($this->home === '' || $real === false || !str_starts_with($real . '/', $this->home . '/') || !str_ends_with($real, '/' . self::FOLDER)) {
+        if ($this->home === '' || $real === false || !str_starts_with($real . '/', $this->home . '/') || !str_ends_with($real, '/' . $this->folder)) {
             return;
         }
-        if (!self::safeName(basename($path)) || is_link($path) || !is_file($path)) {
+        if (!$this->nameOk(basename($path)) || is_link($path) || !is_file($path)) {
             return;
         }
         @unlink($path);
@@ -71,6 +76,12 @@ final class ProofFile implements \SslPlugin\Panel\ProofFiles
         return 'http://' . $name . '/' . self::FOLDER . '/' . $fileName;
     }
 
+    /** ACME tokens are base64url text and may start with a dash or an underscore */
+    private function nameOk(string $fileName): bool
+    {
+        return $this->folder === self::ACME_FOLDER ? preg_match('/^[A-Za-z0-9_-]{16,128}$/', $fileName) === 1 : self::safeName($fileName);
+    }
+
     public static function safeName(string $fileName): bool
     {
         return preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/', $fileName) === 1 && !str_contains($fileName, '..');
@@ -78,7 +89,7 @@ final class ProofFile implements \SslPlugin\Panel\ProofFiles
 
     private function folderFor(string $websiteFolder, string $fileName, bool $create): string
     {
-        if (!self::safeName($fileName)) {
+        if (!$this->nameOk($fileName)) {
             throw new ProofException(Lang::t('The certificate authority gave a file name the plugin does not accept.'));
         }
         $root = realpath($websiteFolder);
@@ -87,14 +98,14 @@ final class ProofFile implements \SslPlugin\Panel\ProofFiles
         }
 
         $folder = $root;
-        foreach (explode('/', self::FOLDER) as $part) {
+        foreach (explode('/', $this->folder) as $part) {
             $folder .= '/' . $part;
             if (is_link($folder)) {
-                throw new ProofException(Lang::t('The folder {folder} of this website is a link, so the file was not placed.', ['folder' => self::FOLDER]));
+                throw new ProofException(Lang::t('The folder {folder} of this website is a link, so the file was not placed.', ['folder' => $this->folder]));
             }
             if (!is_dir($folder)) {
                 if (!$create || file_exists($folder) || !@mkdir($folder, 0755)) {
-                    throw new ProofException(Lang::t('The folder {folder} could not be created in the website folder.', ['folder' => self::FOLDER]));
+                    throw new ProofException(Lang::t('The folder {folder} could not be created in the website folder.', ['folder' => $this->folder]));
                 }
                 @chmod($folder, 0755);
             }

@@ -56,11 +56,16 @@ use SslPlugin\View\View;
  *                     do=resend sends the approval e-mails again)
  *   ?page=proof&id=&name= prove one name another way (file, DNS record, approval e-mail)
  *   ?page=activity    what was done for the account's certificates, newest first (&problems=1, &id= one certificate)
+ *   ?page=acme        the owner's own ACME subscription: connect (do=connect), per website on/off (do=site), remove
+ *                     (do=remove); only when the panel set $acme
  */
 final class App
 {
     /** set by a panel whose page file can send a file instead of a page (see download()) */
     public bool $offersDownloads = false;
+
+    /** set by a panel that can run the account's own ACME subscription (see acmePage()) */
+    public ?\SslPlugin\Acme\AcmeIssuer $acme = null;
 
     /** why the last download() gave no file, shown on the certificate's page @var array<string,string>|null */
     private ?array $downloadProblem = null;
@@ -152,6 +157,7 @@ final class App
                 'proof' => $this->proof($method, is_string($query['id'] ?? null) ? $query['id'] : '', is_string($query['name'] ?? null) ? strtolower($query['name']) : '', $post),
                 'activity' => $this->activity($query),
                 'alerts' => $this->alertMails($method, $post),
+                'acme'  => $this->acme !== null ? $this->acmePage($method, $post) : $this->list(),
                 'download' => $this->show('GET', is_string($query['id'] ?? null) ? $query['id'] : '', [], $this->downloadProblem),
                 default => $this->list(),
             };
@@ -181,7 +187,7 @@ final class App
             ];
         }
 
-        return $this->view->render('cpanel/list', ['rows' => $rows, 'flash' => $flash, 'moved' => $this->store->isFromAnotherServer($data), 'attention' => $this->attention($data)]);
+        return $this->view->render('cpanel/list', ['rows' => $rows, 'flash' => $flash, 'moved' => $this->store->isFromAnotherServer($data), 'attention' => $this->attention($data), 'acmeOffered' => $this->acme !== null]);
     }
 
     /**
@@ -249,6 +255,82 @@ final class App
             'values'  => $values,
             'error'   => $error,
             'flash'   => $flash,
+        ]);
+    }
+
+    /**
+     * The account owner's own ACME subscription: the server address and EAB keys their certificate seller shows for
+     * it. Saving registers the ACME account at once; the certificates come with the account's unattended run.
+     *
+     * @param array<string,mixed> $post
+     */
+    private function acmePage(string $method, array $post): string
+    {
+        $acme   = $this->acme;
+        $saved  = $acme->settings();
+        $values = ['directory' => $saved?->directory ?? '', 'kid' => $saved?->kid ?? ''];
+        $errors = [];
+        $terms  = '';
+        $flash  = null;
+        $do     = is_string($post['do'] ?? null) ? $post['do'] : '';
+        if (strtoupper($method) === 'POST' && !$this->guard->accepts('acme', $method, $post)) {
+            $flash = ['title' => Lang::t('Nothing was changed'), 'text' => Lang::t('The page was open for too long. Please try again.'), 'tone' => 'warning'];
+        } elseif (strtoupper($method) === 'POST' && $do === 'remove') {
+            $acme->disconnect();
+            $saved  = null;
+            $values = ['directory' => '', 'kid' => ''];
+            $flash  = ['title' => Lang::t('ACME subscription removed'), 'text' => Lang::t('No new certificates come from it. The certificates already on your websites stay until they end.'), 'tone' => 'success'];
+        } elseif (strtoupper($method) === 'POST' && $do === 'site') {
+            $website = is_string($post['website'] ?? null) ? strtolower($post['website']) : '';
+            if (in_array($website, array_column($acme->websites(), 'website'), true)) {
+                $acme->setOn($website, ($post['on'] ?? '') === '1');
+                $flash = ['title' => Lang::t('Saved'), 'text' => ($post['on'] ?? '') === '1' ? Lang::t('{website} gets its certificate from the subscription.', ['website' => $website]) : Lang::t('{website} is left out of the subscription.', ['website' => $website]), 'tone' => 'success'];
+            }
+        } elseif (strtoupper($method) === 'POST' && $do === 'connect') {
+            $values = ['directory' => trim(is_string($post['directory'] ?? null) ? $post['directory'] : ''), 'kid' => trim(is_string($post['kid'] ?? null) ? $post['kid'] : '')];
+            $hmac   = \SslPlugin\Acme\AcmeSettings::normaliseHmac(is_string($post['hmac'] ?? null) ? $post['hmac'] : '');
+            if ($hmac === '' && $saved !== null && $saved->directory === $values['directory'] && $saved->kid === $values['kid']) {
+                $hmac = $saved->hmacKey(); // empty = keep the saved key for the same subscription
+            }
+            if (\SslPlugin\Acme\AcmeSettings::directoryError($values['directory']) !== null) {
+                $errors['directory'] = Lang::t('Please enter the ACME server address as it came with the subscription, starting with https://.');
+            }
+            if (\SslPlugin\Acme\AcmeSettings::kidError($values['kid']) !== null) {
+                $errors['kid'] = Lang::t('The EAB key ID contains characters it never has. Please copy it again.');
+            }
+            if (\SslPlugin\Acme\AcmeSettings::hmacError($hmac) !== null) {
+                $errors['hmac'] = $hmac === '' ? Lang::t('Please enter the EAB HMAC key.') : Lang::t('The EAB HMAC key contains characters it never has. Please copy it again.');
+            }
+            if ($errors === []) {
+                $accepted = ($post['accept'] ?? '') === '1' && is_string($post['terms'] ?? null) ? $post['terms'] : '';
+                try {
+                    $this->store->prepare();
+                    $result = $acme->connect(new \SslPlugin\Acme\AcmeSettings($values['directory'], $values['kid'], $hmac), $accepted);
+                    if ($result['registered']) {
+                        $saved = $acme->settings();
+                        $flash = ['title' => Lang::t('ACME subscription connected'), 'text' => Lang::t('Certificates for your websites are requested in the next few minutes. Names that are not on the subscription are left out.'), 'tone' => 'success'];
+                    } else {
+                        $terms = $result['terms'];
+                        if ($accepted !== '') {
+                            $errors['accept'] = Lang::t('The certificate authority changed its terms. Please read and accept them again.');
+                        }
+                    }
+                } catch (\SslPlugin\Acme\AcmeException $e) {
+                    $errors['directory'] = Lang::t('The ACME server refused the subscription: {reason}', ['reason' => $e->getMessage()]);
+                }
+            }
+        }
+        $connected = $acme->connected();
+
+        return $this->view->render('cpanel/acme', [
+            'connected' => $connected,
+            'server'    => $connected && $saved !== null ? $saved->directory : '',
+            'kidEnd'    => $connected && $saved !== null ? substr($saved->kid, -4) : '',
+            'values'    => $values,
+            'errors'    => $errors,
+            'terms'     => $terms,
+            'websites'  => $connected ? $acme->websites(\SslPlugin\Worker\AccountJob::takenWebsites($this->store->read(), $this->panel->domains())) : [],
+            'flash'     => $flash,
         ]);
     }
 

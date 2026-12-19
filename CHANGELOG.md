@@ -2,6 +2,14 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.41.0 – 2026-12-19
+- New: a cPanel account can connect its own ACME subscription (*Certificates → ACME subscription*): paste the
+  ACME server address, EAB key ID and HMAC key from the seller's subscription page, accept the certificate
+  authority's terms when it asks. The plugin's own ACME client then issues a certificate for each website (domain
+  and www, proven by file), installs it and renews it 30 days before it ends. Names not on the subscription are left
+  out and asked again hourly; a name whose proof fails is tried again the next day. Websites with a token order of
+  their own are left to that order.
+
 ## 0.40.0 – 2026-12-18
 - New: cPanel's AutoSSL can get its certificates from an ACME subscription (Sectigo ACME certificate-as-a-service,
   RapidSSL / GeoTrust Plan & Automate on ACME) in place of Let's Encrypt. Enter the subscription's ACME server and

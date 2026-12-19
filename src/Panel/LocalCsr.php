@@ -53,6 +53,44 @@ final class LocalCsr
         return trim($pem);
     }
 
+    /**
+     * A request that lists every name (ACME servers compare the request's names with the order's).
+     *
+     * @param string[] $names the first one becomes the common name too
+     */
+    public static function forNames(string $keyPem, array $names): string
+    {
+        $names = Names::clean($names);
+        if ($names === [] || count($names) > 100) {
+            throw new \InvalidArgumentException('A request needs 1 to 100 names.');
+        }
+        $key = @openssl_pkey_get_private($keyPem);
+        if ($key === false) {
+            throw new PanelException(Lang::t('The private key could not be read.'));
+        }
+        $config = tempnam(sys_get_temp_dir(), 'spcsr');
+        if ($config === false) {
+            throw new PanelException(Lang::t('The certificate request could not be created.'));
+        }
+        try {
+            $san = implode(',', array_map(static fn (string $n): string => 'DNS:' . $n, $names));
+            file_put_contents($config, "[ req ]\ndistinguished_name = plugin_dn\nstring_mask = utf8only\nreq_extensions = plugin_ext\n\n[ plugin_dn ]\n\n[ plugin_ext ]\nsubjectAltName = " . $san . "\n");
+            $dn  = strlen($names[0]) <= 64 ? ['commonName' => $names[0]] : [];
+            $csr = @openssl_csr_new($dn, $key, ['digest_alg' => 'sha256', 'config' => $config, 'req_extensions' => 'plugin_ext']);
+            $pem = '';
+            if ($csr === false || $csr === true || !openssl_csr_export($csr, $pem)) {
+                throw new PanelException(Lang::t('The certificate request could not be created.'));
+            }
+        } finally {
+            @unlink($config);
+        }
+        while (openssl_error_string() !== false) {
+            // drain OpenSSL's message queue so later calls do not report these
+        }
+
+        return trim($pem);
+    }
+
     /** @return array<string,string> the subject fields of a request, for checks */
     public static function subject(string $csrPem): array
     {

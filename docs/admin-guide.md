@@ -213,6 +213,16 @@ orders, installs and renews the certificates of all accounts itself; the plugin 
 - Removing the plugin while AutoSSL uses this provider switches AutoSSL back to Let's Encrypt first.
 - Tried on cPanel 138 with a Sectigo ACME subscription and with RapidSSL Plan & Automate (DigiCert ACME).
 
+## The customer's own ACME subscription
+
+Next to the server-wide AutoSSL provider above, each cPanel account can connect an ACME subscription of its own
+(*Certificates → ACME subscription*): the account owner pastes the ACME server address and EAB keys their seller
+shows for it. The plugin's own ACME client then issues and renews a certificate per website (domain + `www`,
+http-01 file proof), in the account's unattended run, as the account; nothing goes through root or the
+reseller's credentials. Settings and the ACME account key stay in the account's plugin folder
+(`~/.sslautomation/acme.json`, `acme-state.json`, mode 0600). Websites with a token certificate order are left to
+that order. The WHM overview lists these certificates with the account's other ones.
+
 ## Working beside cPanel's own SSL tools
 
 - **AutoSSL**: certificates of this plugin are replaced well before they end, so AutoSSL leaves them alone. If

@@ -50,6 +50,7 @@ certificates; no production server has run it yet.
 | A certificate replaced somewhere else (take over, leave to the other system) | Tried |
 | Server move | Built and unit-tested, not tried end to end |
 | AutoSSL next to the plugin, names given back to AutoSSL | Tried |
+| Own ACME client per account (customer's subscription, http-01): DigiCert ACME via RapidSSL Plan & Automate | Tried (cPanel 138) |
 | AutoSSL provider "SSL Automation (ACME)": Sectigo ACME, RapidSSL Plan & Automate on ACME (DigiCert) | Tried (cPanel 138) |
 | Subdomain removed, account renamed or removed, backup restored on the same server (hooks) | Tried |
 | Account transferred from another server | Not tried |

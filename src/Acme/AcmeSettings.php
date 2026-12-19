@@ -71,6 +71,12 @@ final class AcmeSettings
         return rtrim(strtr(trim($hmac), '+/', '-_'), '=');
     }
 
+    /** For the ACME client only: never shown, logged or sent anywhere but in the signed account request */
+    public function hmacKey(): string
+    {
+        return $this->hmac;
+    }
+
     /** What the WHM page may show: the server and the end of the key ID, never the HMAC key */
     public function hint(): string
     {

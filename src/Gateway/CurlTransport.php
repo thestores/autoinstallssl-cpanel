@@ -29,6 +29,15 @@ final class CurlTransport implements HttpTransport
         if ($body !== null) {
             $options[CURLOPT_POSTFIELDS] = $body;
         }
+        $answerHeaders = [];
+        $options[CURLOPT_HEADERFUNCTION] = static function ($handle, string $line) use (&$answerHeaders): int {
+            $parts = explode(':', $line, 2);
+            if (count($parts) === 2 && count($answerHeaders) < 100) {
+                $answerHeaders[strtolower(trim($parts[0]))] = trim($parts[1]);
+            }
+
+            return strlen($line);
+        };
         curl_setopt_array($curl, $options);
 
         $answer = curl_exec($curl);
@@ -43,6 +52,6 @@ final class CurlTransport implements HttpTransport
         $status = (int)curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
         curl_close($curl);
 
-        return new HttpResponse($status, (string)$answer);
+        return new HttpResponse($status, (string)$answer, $answerHeaders);
     }
 }
