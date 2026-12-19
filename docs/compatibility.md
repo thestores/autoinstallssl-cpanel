@@ -44,7 +44,7 @@ certificates; no production server has run it yet.
 | | Status |
 | --- | --- |
 | Order, issue, install | Tried |
-| Replace now, with and without changed names | Tried with one seller; the other waits for a fix in the certificate service |
+| Replace now, with and without changed names | Tried with both sellers (adding a name to an order with free name slots: 2026-12-19) |
 | Automatic replacement before the end | Tried with shortened dates |
 | Renewal with a new token | Tried |
 | A certificate replaced somewhere else (take over, leave to the other system) | Tried |
