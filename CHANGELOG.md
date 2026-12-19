@@ -3,6 +3,10 @@
 Short public list. 0.41.0 is the first signed release package (self-update); earlier versions were development
 versions installed with `packaging/install.sh`.
 
+## 0.42.1 – not released yet
+- Logs and printouts never carry what the seller charged for an order (total, tax, prices), whatever the
+  Gateway's answer holds.
+
 ## 0.42.0 – 2026-12-19
 - New: alert e-mails are HTML mails with the hosting provider's logo and accent colour (WHM → Branding), with the
   same text as plain text beside them for mail programs that show no HTML. A WebP logo is left out of the mail.
