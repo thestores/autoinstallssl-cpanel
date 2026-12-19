@@ -8,10 +8,11 @@ certificates; no production server has run it yet.
 | | Status |
 | --- | --- |
 | cPanel & WHM 138, AlmaLinux 9, cPanel's PHP 8.4 | Tried |
-| cPanel & WHM 134 LTS, the lowest version supported | Install tried (11.134.0.94, 2026-12-19): signed package, pages, WHM page, hooks, AutoSSL provider, self-update; plugin PHP 8.4.29 as on 138; Jupiter only (134 has no Meridian). Customer pages not walked yet (test server had no licence) |
+| cPanel & WHM 134 LTS, the lowest version supported | Tried (2026-12-19): signed package installs (11.134.0.94, AlmaLinux 9); on a licensed 11.134.0.95 (Ubuntu 22.04) the customer pages in Jupiter (134 has no Meridian), the WHM page, the background job and a certificate ordered, proven by file, issued and installed. Plugin PHP 8.4.29 as on 138 |
 | cPanel & WHM older than 134 | Not supported: those servers keep AutoInstall SSL 3.x |
 | CloudLinux OS 9 with CageFS on for the accounts | Tried (2026-12-19, cPanel 138): pages in Jupiter and Meridian, the background job, a certificate ordered, proven by file, issued and installed. The pages and the job run outside the account's cage, so nothing has to be added to CageFS |
-| Other operating systems cPanel supports (Ubuntu) | Not tried |
+| Ubuntu 22.04 (cPanel 134 LTS) | Tried (2026-12-19): install script, pages, WHM page, job, AutoSSL provider listed, alert mail through the server's mail program, a certificate issued and installed |
+| Ubuntu 24.04 | Not tried |
 | Jupiter theme | Tried |
 | Meridian theme | Tried: icon and pages work, in a page of their own with Meridian's fonts and a way back to cPanel. cPanel 138 gives third-party pages no Meridian frame (its extensions are cards only) |
 | Apache | Tried |
