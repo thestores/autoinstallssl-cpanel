@@ -170,6 +170,19 @@ return [
         check(!str_contains((string)$transport->sent[0]['body'], 'PRIVATE KEY'), 'the private key never leaves the server');
         check(!str_contains((string)file_get_contents($dir . '/.sslplugin/store.json'), 'PRIVATE KEY'), 'and is not in the store');
     },
+    'enroll: a name asked to be proven with a DNS record is noted on the record' => static function () use ($home, $tss, $setup, $enroller, $uapi, $form, $placed, $ok): void {
+        $dir     = $home();
+        $id      = $setup($dir, $tss);
+        $u       = $uapi();
+        $request = EnrollRequest::fromForm($form + ['more' => ['shop.example.tld']], new AccountDomains($u))->withDns(['shop.example.tld']);
+        $record  = $enroller($dir, new FakeTransport($ok($placed)), $u)->enroll($id, $request);
+        same(['shop.example.tld'], array_keys($record->waits ?? []));
+        same('dns', $record->waits['shop.example.tld']['want']);
+
+        $dir2 = $home();
+        $id2  = $setup($dir2, $tss);
+        same(null, $enroller($dir2, new FakeTransport($ok($placed)), $u)->enroll($id2, EnrollRequest::fromForm($form, new AccountDomains($u)))->waits, 'nothing noted for a file');
+    },
     'enroll: a clear refusal closes the step and frees the key for cleanup' => static function () use ($home, $tss, $setup, $enroller, $uapi, $form): void {
         $dir = $home();
         $id  = $setup($dir, $tss);

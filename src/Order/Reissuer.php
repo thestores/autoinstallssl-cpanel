@@ -243,7 +243,8 @@ final class Reissuer
 
         // 3. placed: from now on the new key is the one the order's next certificate belongs to
         $look   = $this->look($token);
-        $record = $this->change($recordId, static function (Record $r) use ($key, $look, $changed, $after, $wanted): void {
+        $asDns  = array_values(array_filter($wanted, static fn (string $n): bool => !in_array($n, $current, true) && $methodOf($n) === DomainState::METHOD_DNS));
+        $record = $this->change($recordId, static function (Record $r) use ($key, $look, $changed, $after, $wanted, $asDns): void {
             self::adopt($r, (string)$key['id'], (string)$key['type']);
             if ($changed) {
                 $r->names = $after;
@@ -258,6 +259,7 @@ final class Reissuer
                 $r->stage        = Snapshot::STAGE_PENDING;
                 $r->vendorStatus = 'reissuepending';
             }
+            Prover::wantDns($r, $asDns);
         });
 
         return $record;

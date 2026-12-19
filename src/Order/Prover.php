@@ -125,6 +125,43 @@ final class Prover
     }
 
     /**
+     * Notes on a record that these names were asked to be proven with a DNS record.
+     *
+     * The order call carries a way per name, but an order can come back with one way for all its names: a
+     * multi-name order first showed the extra name as "DNS record", as sent, and a minute later as "file"
+     * (seen 2026-12-19). The customer had been told "DNS record", no record was placed and the name waited for
+     * a file nobody can serve. With this note prove() changes such a name back, once.
+     *
+     * @param string[] $names
+     */
+    public static function wantDns(Record $record, array $names): void
+    {
+        if ($record->stage !== Snapshot::STAGE_PENDING) {
+            return;
+        }
+        $waits = $record->waits ?? [];
+        foreach ($names as $name) {
+            if (!str_starts_with($name, '*.')) { // a wildcard has no other way than DNS or e-mail
+                $waits[$name] = ['method' => 'dns', 'since' => time(), 'want' => 'dns'];
+            }
+        }
+        $record->waits = $waits !== [] ? $waits : null;
+    }
+
+    /** The customer chose a way for this name: nothing is changed behind their back afterwards. */
+    public function chosen(string $recordId, string $name): void
+    {
+        $this->store->update(static function (StoreData $data) use ($recordId, $name): void {
+            $record = $data->get($recordId);
+            if ($record !== null && isset($record->waits[$name]['want'])) {
+                $waits = $record->waits;
+                unset($waits[$name]['want']);
+                $record->waits = $waits;
+            }
+        });
+    }
+
+    /**
      * @param bool $ask the customer pressed "check again": ask the authority even when nothing new was placed
      * @param bool $fallback the background job: a DNS proof that waited too long is changed to an approval e-mail
      * @return array{names:array<int,array<string,mixed>>,asked:bool,note:string}
@@ -150,6 +187,21 @@ final class Prover
 
         foreach ($snapshot->domains as $domain) {
             $row = ['name' => $domain->name, 'method' => $domain->method, 'state' => self::STATE_WAITING, 'note' => ''];
+            if (($waits[$domain->name]['want'] ?? '') === 'dns' && !$domain->isValidated() && !isset($confirmed[$domain->name])
+                && ($domain->method === DomainState::METHOD_HTTP || $domain->method === DomainState::METHOD_HTTPS)) {
+                // asked as "DNS record", shown as "file": changed back once, then the order is read again
+                $waits[$domain->name] = ['method' => 'dns', 'since' => $now];
+                try {
+                    $this->client->changeValidation(Token::parse($record->token), $domain->name, DomainState::METHOD_DNS);
+                    $reread = true;
+                } catch (GatewayException $e) {
+                    $waits[$domain->name] = ['method' => 'http', 'since' => $now]; // stays with the file
+                }
+                if ($reread) {
+                    $rows[] = $row;
+                    continue;
+                }
+            }
             if ($domain->isValidated() || isset($confirmed[$domain->name])) {
                 $row['state'] = self::STATE_PROVEN;
                 $row['proven'] = true;

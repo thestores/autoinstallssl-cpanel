@@ -100,6 +100,7 @@ final class Enroller
                 $r->stage = Snapshot::STAGE_PENDING;
                 $r->names = $request->names();
             }
+            Prover::wantDns($r, array_values(array_filter($request->names(), static fn (string $n): bool => $request->methodFor($n) === EnrollRequest::PROOF_DNS)));
             $r->finish();
         });
     }
