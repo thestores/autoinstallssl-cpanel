@@ -51,7 +51,7 @@ if (!class_exists('FakeAcmeServer')) {
         public function __construct()
         {
             $this->caKey = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]);
-            $ca          = openssl_csr_sign(openssl_csr_new(['commonName' => 'Test ACME CA'], $this->caKey), null, $this->caKey, 3650);
+            $ca          = openssl_csr_sign(openssl_csr_new(['commonName' => 'Test ACME CA'], $this->caKey, ['digest_alg' => 'sha256', 'config' => dirname(__DIR__) . '/src/Panel/csr.cnf']), null, $this->caKey, 3650, ['digest_alg' => 'sha256', 'config' => dirname(__DIR__) . '/src/Panel/csr.cnf']);
             openssl_x509_export($ca, $this->caPem);
         }
 
