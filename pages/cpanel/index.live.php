@@ -75,6 +75,7 @@ $brand  = $config->brandName();
 $logo   = $config->logo();
 $help   = $config->supportUrl();
 
+\SslPlugin\Web\SecurityHeaders::send();
 print $frame->header();
 ?>
 <link rel="stylesheet" href="assets/sslplugin.css?v=<?= View::e(rawurlencode(Version::current() . '-' . $stamp)) ?>">
