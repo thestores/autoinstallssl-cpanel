@@ -70,7 +70,7 @@ final class OrderToken
             CertBundle::certificates((array)($files['files'] ?? [])),
         )));
         if ($theirs === []) {
-            return 'This order has no issued certificate yet, so it cannot be told whose it is. The customer adds the token on the SSL Automation page.';
+            return 'This order has no issued certificate (it still waits for one, or it has ended), so it cannot be told whose it is. The customer adds the token on the SSL Automation page.';
         }
         foreach ([$domain, 'www.' . $domain] as $host) {
             if (in_array(($this->served)($host), $theirs, true)) {
@@ -110,10 +110,13 @@ final class OrderToken
         return $token->vendor() === Token::VENDOR_TSS ? $token : null;
     }
 
-    /** The certificate the web server here serves for a host name (whatever site of this server answers it) */
-    public static function servedHere(string $host): string
+    /**
+     * The certificate the web server here serves for a host name, asked at the address its SSL site listens on
+     * (cPanel's /etc/userdatadomains: Apache answers 127.0.0.1 with the server's own certificate only)
+     */
+    public static function servedHere(string $host, string $address = '127.0.0.1:443'): string
     {
-        if (preg_match('/^[a-z0-9.-]{1,253}$/', $host) !== 1) {
+        if (preg_match('/^[a-z0-9.-]{1,253}$/', $host) !== 1 || preg_match('/^(\[[0-9a-f:]+\]|[0-9.]+):[0-9]{1,5}$/i', $address) !== 1) {
             return '';
         }
         $context = stream_context_create(['ssl' => [
@@ -123,7 +126,7 @@ final class OrderToken
             'verify_peer_name'  => false,
             'capture_peer_cert' => true,
         ]]);
-        $socket = @stream_socket_client('ssl://127.0.0.1:443', $errno, $error, 10, STREAM_CLIENT_CONNECT, $context);
+        $socket = @stream_socket_client('ssl://' . $address, $errno, $error, 10, STREAM_CLIENT_CONNECT, $context);
         if ($socket === false) {
             return '';
         }

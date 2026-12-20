@@ -89,13 +89,23 @@ $write($state);
 $environment = Config::load()->environment();
 $sandbox     = $environment->mode() === \SslPlugin\Gateway\Environment::SANDBOX;
 $header      = Credentials::load()->header($environment->mode());
-$lookup      = $header !== null ? new OrderToken(new CurlTransport(), $environment, $header) : null;
-// which account each domain belongs to, from cPanel's own list (root only)
+// which account each domain belongs to and where its SSL site listens, from cPanel's own list (root only):
+// "domain: user==owner==type==parent==docroot==ip:80==ip:443==..."
 $owners = [];
-foreach (@file('/etc/userdomains', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
-    [$domain, $owner] = array_map('trim', explode(':', $line, 2) + [1 => '']);
-    $owners[strtolower($domain)] = $owner;
+$listen = [];
+foreach (@file('/etc/userdatadomains', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
+    [$domain, $rest] = array_map('trim', explode(':', $line, 2) + [1 => '']);
+    $fields = explode('==', $rest);
+    $domain = strtolower($domain);
+    $owners[$domain] = $fields[0] ?? '';
+    $listen[$domain] = $fields[6] ?? '';
 }
+$served = static function (string $host) use ($listen): string {
+    $domain = (string)preg_replace('/^www\./', '', $host);
+
+    return OrderToken::servedHere($host, ($listen[$domain] ?? '') !== '' ? $listen[$domain] : '127.0.0.1:443');
+};
+$lookup = $header !== null ? new OrderToken(new CurlTransport(), $environment, $header, $served) : null;
 
 /**
  * Runs one sslplugin.php command as the account; tokens (if any) go on its standard input.
