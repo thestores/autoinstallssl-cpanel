@@ -136,8 +136,10 @@ $wild       = (int)(($san ?? [])['wildcard'] ?? 0);
 <?php endif; ?>
 <?php if ($kept): ?>
             <p class="sp-help"><?= $t('A name you add is proven before the new certificate is issued.') ?></p>
-<?php else: ?>
+<?php elseif (\SslPlugin\Panel\PanelName::get() === 'cPanel'): ?>
             <p class="sp-help"><?= $t('A name you add is proven before the new certificate is issued. A website whose name you remove gets a free certificate from cPanel (AutoSSL) once the new one is installed, where your account has it; otherwise it keeps the current certificate until that one ends.') ?></p>
+<?php else: ?>
+            <p class="sp-help"><?= $t('A name you add is proven before the new certificate is issued. A website whose name you remove keeps the current certificate until that one ends.') ?></p>
 <?php endif; ?>
         </div>
     </div>
