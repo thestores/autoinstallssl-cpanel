@@ -82,31 +82,38 @@ final class Mover
     /**
      * Moves every row that can be moved now.
      *
+     * @param array<string,Token> $given tokens root read by order number for rows 3.x kept none for (OrderToken)
      * @return list<array{order:string,domain:string,state:string,text:string,record?:string}>
      */
-    public function moveAll(): array
+    public function moveAll(array $given = []): array
     {
         $list = [];
         foreach ($this->old->rows() as $order => $row) {
-            $list[] = $this->state($row) === self::MOVABLE ? $this->move((string)$order) : ['order' => (string)$order, 'domain' => self::domain($row), 'state' => $this->state($row), 'text' => self::text($this->state($row))];
+            $token  = $given[(string)$order] ?? null;
+            $state  = $this->state($row, $token !== null);
+            $list[] = $state === self::MOVABLE ? $this->move((string)$order, $token) : ['order' => (string)$order, 'domain' => self::domain($row), 'state' => $state, 'text' => self::text($state)];
         }
 
         return $list;
     }
 
-    /** @return array{order:string,domain:string,state:string,text:string,record?:string} */
-    public function move(string $order): array
+    /**
+     * @param Token|null $given the token root read by the order number, for a row 3.x kept no token for: then the
+     *                          order is only taken when the website serves its certificate already
+     * @return array{order:string,domain:string,state:string,text:string,record?:string}
+     */
+    public function move(string $order, ?Token $given = null): array
     {
         $row    = $this->old->rows()[$order] ?? null;
         $domain = is_array($row) ? self::domain($row) : '';
         if (!is_array($row)) {
             return ['order' => $order, 'domain' => '', 'state' => self::FAILED, 'text' => 'The earlier plugin has no such order.'];
         }
-        $state = $this->state($row);
+        $state = $this->state($row, $given !== null);
         if ($state !== self::MOVABLE) {
             return ['order' => $order, 'domain' => $domain, 'state' => $state, 'text' => self::text($state)];
         }
-        $token = self::token($row);
+        $token = self::token($row) ?? $given;
         if ($token === null) {
             return ['order' => $order, 'domain' => $domain, 'state' => self::NO_TOKEN, 'text' => self::text(self::NO_TOKEN)];
         }
@@ -122,6 +129,14 @@ final class Mover
         }
         $record = $redeemed['record'];
         $added  = $redeemed['added'];
+        $strict = self::token($row) === null; // a token read by order number: nothing new is installed with it
+        if ($strict && ($redeemed['snapshot']->stage !== Snapshot::STAGE_ISSUED || ($redeemed['snapshot']->orderRef !== '' && $redeemed['snapshot']->orderRef !== $order))) {
+            if ($added) {
+                $this->store->update(static fn (StoreData $data) => $data->remove($record->id));
+            }
+
+            return ['order' => $order, 'domain' => $domain, 'state' => self::NOT_USED, 'text' => self::text(self::NOT_USED)];
+        }
         $oldKey = (string)($row['key_id'] ?? '') !== '' ? (string)$row['key_id'] : (string)($row['pending_key_id'] ?? '');
         if ($added && $record->keyId === '' && preg_match('/^[A-Za-z0-9_.-]{1,200}$/', $oldKey) === 1) {
             // the key 3.x made is tried first: an account with many keys may have it beyond the ones a search looks at
@@ -149,6 +164,11 @@ final class Mover
                     return ['order' => $order, 'domain' => $domain, 'state' => self::FAILED, 'text' => 'The certificate of this order could not be read from the certificate service. Please try again later.'];
                 }
                 $served = $this->sites->fingerprint($domain);
+                if ($strict && !in_array($served, $theirs, true)) {
+                    $undo();
+
+                    return ['order' => $order, 'domain' => $domain, 'state' => self::NOT_USED, 'text' => self::text(self::NOT_USED)];
+                }
                 if ($served !== '' && !in_array($served, $theirs, true) && $this->servesValidOther($domain)) {
                     $undo();
 
@@ -196,7 +216,7 @@ final class Mover
     }
 
     /** @param array<string,mixed> $row */
-    public function state(array $row): string
+    public function state(array $row, bool $tokenGiven = false): string
     {
         $status = (int)($row['status'] ?? 0);
         $active = (int)($row['is_active'] ?? 0);
@@ -209,7 +229,7 @@ final class Mover
         if ($status === 1 && $active === 0) {
             return self::BUSY;
         }
-        if (self::token($row) === null) {
+        if (self::token($row) === null && !$tokenGiven) {
             return self::NO_TOKEN;
         }
         $domain = self::domain($row);
