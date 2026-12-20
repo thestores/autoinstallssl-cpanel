@@ -105,7 +105,7 @@ return [
         ]);
         [$m] = $mover($dir, $cpanel($dir, $theirs['cert']), new FakeTransport(new SslPlugin\Gateway\TransportException('must not be called', false)));
         $states = array_column($m->look(), 'state', 'order');
-        same(['1' => 'movable', '2' => 'replaced', '3' => 'busy', '4' => 'no_token', '5' => 'gone', '6' => 'moved', '7' => 'movable'], $states);
+        same(['1' => 'movable', '2' => 'replaced', '3' => 'movable', '4' => 'no_token', '5' => 'gone', '6' => 'moved', '7' => 'movable'], $states);
         same('example.tld', Mover::domain($row(['domain_name' => 'WWW.Example.tld'])), 'www. and case are dropped');
     },
     'migrate: an issued order moves with the certificate the website has, nothing is installed again' => static function () use ($home, $cpanel, $mover, $row, $theirs, $issued, $files): void {

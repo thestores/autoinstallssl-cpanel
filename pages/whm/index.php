@@ -111,6 +111,8 @@ echo $header;
 ?>
 <style><?= str_replace('</', '<\/', $css) ?></style>
 <div class="sp sp--whm"<?= $accent !== '' ? ' style="--sp-accent:' . View::e($accent) . '"' : '' ?>>
+<?= \SslPlugin\Branding\Product::banner(SP_CORE . '/assets', 'cpanel') ?>
+
 <?= $content ?>
 </div>
 <?php

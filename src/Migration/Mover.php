@@ -22,8 +22,10 @@ use SslPlugin\Store\AccountStore;
 use SslPlugin\Store\StoreData;
 
 /**
- * Moves the orders of the earlier plugin "AutoInstall SSL" 3.x over to this one, for one cPanel account. Runs as
- * the account. Both plugins can be installed side by side; an order is moved like this:
+ * Moves the orders of the earlier version, AutoInstall SSL 3.x, over to this one, for one cPanel account. Runs as
+ * the account. This version is installed in place of 3.x (the same ID), so 3.x's own tasks no longer run: what is
+ * left of it is each account's order list (~/.autoinstallssl) and the keys it made in cPanel. An order is moved
+ * like this:
  *
  *  1. the token 3.x saved (its TokenID and TokenCode) becomes this plugin's token: the same 40 characters
  *     "TokenID#!TokenCode", base64 encoded, which is what the customer gets today,
@@ -31,20 +33,22 @@ use SslPlugin\Store\StoreData;
  *  3. an issued order's certificate is installed from its files with the key 3.x made, found in cPanel: nothing
  *     is reissued and the website keeps the same certificate. An order whose certificate the website does not use
  *     now (the customer put another one there since) is not moved: it would put itself back over what is there,
- *  4. the 3.x row is switched off with the state 3.x itself uses for "replaced", so its tasks leave the order alone.
+ *  4. the 3.x row is marked as moved (with the state 3.x itself used for "replaced"), so it is not moved twice.
+ *
+ * A row 3.x had asked a new certificate for and not installed yet (its nightly task was gone before that) moves
+ * like any other: its new key is tried first, and the new certificate goes over the order's older one.
  *
  * When step 2 or 3 does not work out nothing is kept here and the 3.x row stays as it was. The customer is never
  * asked for a token. A token is never shown or logged.
  */
 final class Mover
 {
-    /** what a switched-off row shows in 3.x as its reason, and how a moved row is recognised */
-    public const MARK = 'Moved to AutoInstall SSL';
+    /** what a moved row carries as its note; also how a row moved by an earlier build is recognised */
+    public const MARK = 'Moved to the new AutoInstall SSL';
 
     public const MOVABLE  = 'movable';   // can be moved now
     public const MOVED    = 'moved';     // moved before
     public const REPLACED = 'replaced';  // 3.x replaced it with a newer order itself: nothing to move
-    public const BUSY     = 'busy';      // 3.x waits to install a new certificate of this order: move it later
     public const NO_TOKEN = 'no_token';  // 3.x has no usable token: the customer adds it on the page
     public const GONE     = 'gone';      // the domain is not in this account any more
     public const ENDED    = 'ended';     // the order was cancelled or has ended
@@ -107,7 +111,7 @@ final class Mover
         $row    = $this->old->rows()[$order] ?? null;
         $domain = is_array($row) ? self::domain($row) : '';
         if (!is_array($row)) {
-            return ['order' => $order, 'domain' => '', 'state' => self::FAILED, 'text' => 'The earlier plugin has no such order.'];
+            return ['order' => $order, 'domain' => '', 'state' => self::FAILED, 'text' => 'The earlier version has no such order.'];
         }
         $state = $this->state($row, $given !== null);
         if ($state !== self::MOVABLE) {
@@ -127,7 +131,7 @@ final class Mover
         } catch (GatewayException $e) {
             if ($e->kind === GatewayException::KIND_TOKEN) {
                 // refused: as good as no token
-                return ['order' => $order, 'domain' => $domain, 'state' => self::NO_TOKEN, 'text' => 'The token the earlier plugin saved is not accepted by the certificate service. The customer adds the order\'s current token on the AutoInstall SSL page.'];
+                return ['order' => $order, 'domain' => $domain, 'state' => self::NO_TOKEN, 'text' => 'The token the earlier version saved is not accepted by the certificate service. The customer adds the order\'s current token on the AutoInstall SSL page.'];
             }
 
             return ['order' => $order, 'domain' => $domain, 'state' => self::FAILED, 'text' => 'The certificate service did not accept the saved token: ' . $e->getMessage()];
@@ -142,7 +146,9 @@ final class Mover
 
             return ['order' => $order, 'domain' => $domain, 'state' => self::NOT_USED, 'text' => self::text(self::NOT_USED)];
         }
-        $oldKey = (string)($row['key_id'] ?? '') !== '' ? (string)$row['key_id'] : (string)($row['pending_key_id'] ?? '');
+        // 3.x had asked a new certificate for this order and not installed it yet: its new key belongs to that one
+        $waiting = (int)($row['status'] ?? 0) === 1 && (int)($row['is_active'] ?? 0) === 0 && (string)($row['pending_key_id'] ?? '') !== '';
+        $oldKey  = !$waiting && (string)($row['key_id'] ?? '') !== '' ? (string)$row['key_id'] : (string)($row['pending_key_id'] ?? '');
         if ($added && $record->keyId === '' && preg_match('/^[A-Za-z0-9_.-]{1,200}$/', $oldKey) === 1) {
             // the key 3.x made is tried first: an account with many keys may have it beyond the ones a search looks at
             $record = $this->store->update(static function (StoreData $data) use ($record, $oldKey) {
@@ -174,7 +180,7 @@ final class Mover
 
                     return ['order' => $order, 'domain' => $domain, 'state' => self::NOT_USED, 'text' => self::text(self::NOT_USED)];
                 }
-                if ($served !== '' && !in_array($served, $theirs, true) && $this->servesValidOther($domain)) {
+                if (!$waiting && $served !== '' && !in_array($served, $theirs, true) && $this->servesValidOther($domain)) {
                     $undo();
 
                     return ['order' => $order, 'domain' => $domain, 'state' => self::NOT_USED, 'text' => self::text(self::NOT_USED)];
@@ -225,14 +231,11 @@ final class Mover
     {
         $status = (int)($row['status'] ?? 0);
         $active = (int)($row['is_active'] ?? 0);
-        if (!empty($row['moved_at']) || str_starts_with((string)($row['reissue_error_message'] ?? ''), self::MARK)) {
+        if (!empty($row['moved_at']) || str_starts_with((string)($row['reissue_error_message'] ?? ''), 'Moved to ')) {
             return self::MOVED;
         }
         if ($status === 2) {
             return self::REPLACED;
-        }
-        if ($status === 1 && $active === 0) {
-            return self::BUSY;
         }
         if (self::token($row) === null && !$tokenGiven) {
             return self::NO_TOKEN;
@@ -279,9 +282,8 @@ final class Mover
         return match ($state) {
             self::MOVABLE  => 'Ready to move.',
             self::MOVED    => 'Moved before.',
-            self::REPLACED => 'Replaced by a newer order in the earlier plugin; nothing to move.',
-            self::BUSY     => 'The earlier plugin is about to install a new certificate for this order. Move it once that is installed.',
-            self::NO_TOKEN => 'The earlier plugin has no usable token for this order. The customer adds the token on the AutoInstall SSL page.',
+            self::REPLACED => 'Replaced by a newer order in the earlier version; nothing to move.',
+            self::NO_TOKEN => 'The earlier version has no usable token for this order. The customer adds the token on the AutoInstall SSL page.',
             self::GONE     => 'The domain is not part of this account any more; skipped.',
             self::ENDED    => 'The order was cancelled or has ended; nothing to move.',
             self::NOT_USED => 'The website uses another certificate now, so this order was not moved.',

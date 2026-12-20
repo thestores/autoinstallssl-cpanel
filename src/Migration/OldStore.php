@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace SslPlugin\Migration;
 
 /**
- * The order list the earlier plugin "AutoInstall SSL" 3.x keeps for one cPanel account: ~/.autoinstallssl/subscriptions.json
+ * The order list the earlier version, AutoInstall SSL 3.x, keeps for one cPanel account: ~/.autoinstallssl/subscriptions.json
  * (folder 0700, file 0600, owned by the account; one row per order, keyed by the seller's order number).
  *
  * Read and written as the account only, under the same lock 3.x takes (an exclusive lock on the file itself), so a 3.x

@@ -3,6 +3,20 @@
 Short public list. 0.41.0 is the first signed release package (self-update); earlier versions were development
 versions installed with `packaging/install.sh`.
 
+## 0.44.0 – 2026-12-20
+- The plugin is now **AutoInstall SSL**: the name and logo in WHM, in cPanel (icon, feature, page), in the alert
+  e-mails and in the AutoSSL provider, "AutoInstall SSL (ACME)". A host's own name or logo still takes the place
+  of the logo on the customers' pages.
+- The plugin's ID is `autoinstallssl`, the ID of AutoInstall SSL 3.x, and it is installed **in place of 3.x**: the
+  installer removes 3.x's program, pages, WHM page and tasks, sets its settings aside
+  (`/var/cpanel/autoinstallssl/legacy-3x/`) and leaves the accounts' order lists where they are. *Move from 3.x*
+  then moves the orders as before; the WHM overview reminds you until it has run. An order 3.x had asked a new
+  certificate for and not installed yet now moves too.
+- Installs under the earlier names (`sslautomation`, `sslplugin`) are taken over by the install script: settings,
+  API credentials, logo, ACME subscription, history and feature choices. The package is now
+  `autoinstallssl-cpanel-X.Y.Z.zip`; the one-click update of 0.43.0 and earlier does not reach this version, so
+  run `packaging/install.sh` once.
+
 ## 0.43.0 – 2026-12-20
 - New: *WHM → SSL Automation → Move from 3.x* moves the orders of AutoInstall SSL 3.x over with the tokens it saved:
   no customer is asked for anything, nothing is reissued and every website keeps its certificate; the old plugin

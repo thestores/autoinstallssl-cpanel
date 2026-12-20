@@ -4,7 +4,7 @@
 declare(strict_types=1);
 
 /**
- * Moving the orders of the earlier plugin "AutoInstall SSL" 3.x over, started as root from WHM (or by hand):
+ * Moving the orders of the earlier version, AutoInstall SSL 3.x, over, started as root from WHM (or by hand):
  * runs "sslplugin.php migrate:look" or "migrate:run" as each cPanel account that has a 3.x order list, and keeps
  * what they report in /var/cpanel/autoinstallssl/migration.json (root, 0600) for the WHM page.
  *

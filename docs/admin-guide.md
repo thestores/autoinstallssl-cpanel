@@ -16,35 +16,46 @@ are kept in the account's own cPanel SSL storage (SSL/TLS > Private Keys).
 Tokens of both certificate sellers work, whichever edition of the plugin is installed: the edition only changes
 the name, links and update channel in WHM.
 
-## AutoInstall SSL 3.x
+## Coming from AutoInstall SSL 3.x
 
-The old plugin stays supported for 12 months after this plugin's first public release, with bug and security
-fixes only; its tokens keep working there.
+This is the next AutoInstall SSL. It has the same ID as version 3.x (`autoinstallssl`), so it is installed **in
+place of** 3.x: the two cannot run side by side. Version 3.x stays supported for 12 months after this version's
+first public release, with bug and security fixes only, for servers that stay on it.
 
-Both can be installed side by side. *WHM → AutoInstall SSL → Move from 3.x* (shown while the old plugin is on the
-server) moves its orders over:
+Installing this version on a server with 3.x:
 
-- **Look for orders** changes nothing: it lists the old plugin's orders in every account and whether each can move.
-- **Move** takes every order that can move now. The token the old plugin saved becomes this plugin's token, the
-  order goes onto the account's list, and an issued certificate stays as it is: the key the old plugin made is
-  found in the account's cPanel SSL storage, nothing is reissued and the customer is not asked for anything. The
-  old plugin's row is then switched off (shown there as "Moved to AutoInstall SSL"), so its tasks leave the order
-  alone.
-- Not moved, with the reason on the page: orders the old plugin replaced itself, orders that ended, orders whose
-  domain left the account, orders whose website uses another certificate now, and orders the old plugin is about
-  to install a new certificate for (move those later).
-- **Orders the old plugin kept no token for** are read by their order number with the reseller API credentials
-  saved here. Because a customer can edit the old plugin's list, the token is used only when the order's domain
-  belongs to that account and its website on this server already serves the order's certificate; such an order
-  is taken over as it is, never installed anew. Otherwise (no credentials, an order of another reseller account,
-  another certificate on the website) the page says why, and the customer adds the token on the AutoInstall SSL
-  page.
-- **Take over the credentials** copies the old plugin's reseller API credentials (3.8.x keeps them encrypted) for a
-  mode that has none here; credentials saved here are never replaced.
+- removes 3.x's program, pages, icon, WHM page, background tasks and relay, and puts this version's in their
+  place under the same names (the feature *AutoInstall SSL* keeps the choices made in Feature Manager);
+- sets 3.x's own files aside in `/var/cpanel/autoinstallssl/legacy-3x/` (root only): its settings with the
+  reseller API credentials, and its notes. The key of those credentials (`/root/.autoinstallssl.key`) and each
+  account's order list (`~/.autoinstallssl/`) stay where they are. Databases of versions up to 3.6.6 are left alone;
+- installs nothing on any website and changes no certificate.
+
+**From that moment 3.x's tasks no longer run: move its orders right away.** *WHM → AutoInstall SSL → Move from
+3.x* (the overview reminds you until it has run):
+
+- **Look for orders** changes nothing: it lists 3.x's orders in every account and whether each can move.
+- **Move** takes every order that can move now. The token 3.x saved becomes this version's token, the order goes
+  onto the account's list, and an issued certificate stays as it is: the key 3.x made is found in the account's
+  cPanel SSL storage, nothing is reissued and the customer is not asked for anything. An order 3.x had asked a
+  new certificate for and not installed yet gets that certificate installed.
+- Not moved, with the reason on the page: orders 3.x replaced itself, orders that ended, orders whose domain left
+  the account and orders whose website uses another certificate now.
+- **Orders 3.x kept no token for** are read by their order number with the reseller API credentials saved here.
+  Because a customer can edit that list, the token is used only when the order's domain belongs to that account
+  and its website on this server already serves the order's certificate; such an order is taken over as it is,
+  never installed anew. Otherwise (no credentials, an order of another reseller account, another certificate on
+  the website) the page says why, and the customer adds the token on the AutoInstall SSL page.
+- **Take over the credentials** copies 3.x's reseller API credentials (3.8.x keeps them encrypted) for a mode
+  that has none here; credentials saved here are never replaced.
 
 The move runs in the background with each account's own rights, never at the same time as the scheduler. From
-the command line: `migrate.php look|run [--only=<user>]` in `/usr/local/cpanel/3rdparty/autoinstallssl/bin/`. Remove
-the old plugin with its own uninstall script only after the move.
+the command line: `migrate.php look|run [--only=<user>]` in `/usr/local/cpanel/3rdparty/autoinstallssl/bin/`.
+
+Development versions of this plugin were installed as `sslautomation` (and `sslplugin` before 0.39). The install
+script takes such an install over: settings, API credentials, logo, ACME subscription, history and the feature
+choices move to the new name and the old entry is removed. Its one-click update does not reach this version (the
+package has a new name): run the install script once.
 
 ## Requirements
 
@@ -58,8 +69,8 @@ the old plugin with its own uninstall script only after the move.
 
 Signed release packages are on the CDN; `release.json` there names the newest one. As root:
 
-    cd /root && curl -fsSO https://ggssl.com/cdn/releases/cpanel-unified/X.Y.Z/sslplugin-cpanel-X.Y.Z.zip
-    mkdir sslplugin-X.Y.Z && cd sslplugin-X.Y.Z && unzip -q ../sslplugin-cpanel-X.Y.Z.zip
+    cd /root && curl -fsSO https://ggssl.com/cdn/releases/cpanel-unified/X.Y.Z/autoinstallssl-cpanel-X.Y.Z.zip
+    mkdir autoinstallssl-X.Y.Z && cd autoinstallssl-X.Y.Z && unzip -q ../autoinstallssl-cpanel-X.Y.Z.zip
     bash packaging/install.sh
 
 The same script also works from a copy of the repository.
@@ -83,7 +94,7 @@ end. Each account's list (`~/.sslplugin/`) is left in its home folder.
 
 ## Where things are
 
-- **cPanel**: *SSL Certificates* in the *Security* section of every account that has the feature.
+- **cPanel**: *AutoInstall SSL* in the *Security* section of every account that has the feature.
 - **WHM**: *Plugins > AutoInstall SSL*, with *Overview*, *Logs* and *Settings*. Only root (and resellers
   with all privileges) can open it.
 
@@ -116,7 +127,7 @@ From the command line, as root:
 
 ## Who may use it
 
-- **Feature "SSL Certificates"** in *WHM > Feature Manager*. Switch it off in a feature list and the icon goes
+- **Feature "AutoInstall SSL"** in *WHM > Feature Manager*. Switch it off in a feature list and the icon goes
   away for the accounts of the packages that use that list. Certificates that already exist keep being
   replaced and installed, so a website never runs into an expired certificate because of it.
 - An account sees and manages only its own domains. Nothing is shared between accounts.

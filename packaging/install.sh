@@ -11,13 +11,76 @@ CORE=/usr/local/cpanel/3rdparty/$ID
 FRONTEND=/usr/local/cpanel/base/frontend
 WHMDIR=/usr/local/cpanel/whostmgr/docroot/cgi/$ID
 
-# Until 0.39.0 the plugin's ID was "sslplugin" (Q-03): move the server's settings over and take the old
-# program, pages, icon, WHM page, cron, hooks, relay and feature name away. The accounts' own lists
-# (~/.sslplugin) keep their place.
-OLD=sslplugin
-if [ -d "/usr/local/cpanel/3rdparty/$OLD" ] || [ -d "/var/cpanel/$OLD" ]; then
+STATE=/var/cpanel/$ID
+LEGACY=$STATE/legacy-3x
+
+# The earlier version, AutoInstall SSL 3.x, has the same ID and the same places. It is replaced in place: what
+# the move of its orders needs (its settings with the API credentials, its notes) is set aside in $LEGACY, its
+# program, pages, icon, WHM page, tasks and relay go. The accounts' own lists (~/.autoinstallssl) and the key
+# of its saved credentials (/root/.autoinstallssl.key) stay where they are: WHM > AutoInstall SSL > Move from
+# 3.x reads them. Its databases of versions up to 3.6.6 are left alone.
+# 3.x's relay folder carries its seller's name (kept out of this file in one piece: the pages stay white-label)
+ADMIN3X="/usr/local/cpanel/bin/admin/The""SSL""Store"
+is_3x() { [ -f "$1/plugin_version.php" ] || [ -f "$1/validatetoken.live.php" ]; }
+FOUND3X=0
+for T in "$FRONTEND"/*/; do is_3x "${T}$ID" && FOUND3X=1; done
+[ -f /usr/local/cpanel/Cpanel/API/AutoInstallSSL.pm ] && FOUND3X=1
+[ -f "$STATE/settings.json" ] && [ ! -e "$LEGACY" ] && FOUND3X=1
+if [ "$FOUND3X" = 1 ]; then
+    echo "Replacing the earlier version, AutoInstall SSL 3.x"
+    if [ -d "$STATE" ] && [ ! -L "$STATE" ]; then
+        mkdir -p "$LEGACY"
+        for F in "$STATE"/* "$STATE"/.[!.]*; do
+            [ -e "$F" ] || continue
+            case "$(basename "$F")" in
+                legacy-3x|config.json|credentials.json|index.json|logs|relay|update.json|migration.json|migrate.lock|scheduler.lock|acme*.json) ;;
+                *) mv -f "$F" "$LEGACY/" ;;
+            esac
+        done
+    fi
+    for T in "$FRONTEND"/*/; do
+        THEME="$(basename "$T")"
+        is_3x "${T}$ID" || continue
+        V="$(sed -n "s/.*['\"]\([0-9][0-9]*\.[0-9][0-9.]*\)['\"].*/\1/p" "${T}$ID/plugin_version.php" 2>/dev/null | head -n 1)"
+        [ -n "$V" ] && mkdir -p "$LEGACY" && echo "$V" > "$LEGACY/VERSION"
+        /usr/local/cpanel/scripts/uninstall_plugin "${T}$ID" --theme="$THEME" >/dev/null 2>&1 || true
+        rm -rf "${T:?}$ID"
+        rm -f "${T}dynamicui/dynamicui_$ID.conf"
+    done
+    if [ -x /usr/local/cpanel/bin/unregister_cpanelplugin ]; then
+        /usr/local/cpanel/bin/unregister_cpanelplugin "$ID" >/dev/null 2>&1 || true
+    fi
+    rm -f /var/cpanel/registered_cpanelplugins/*autoinstallssl* /var/cpanel/registered_cpanelplugins/*AutoInstallSSL* 2>/dev/null || true
+    [ -f "/var/cpanel/apps/$ID.conf" ] && /usr/local/cpanel/bin/unregister_appconfig "$ID" >/dev/null 2>&1
+    rm -rf "$WHMDIR"
+    rm -f "/etc/cron.d/$ID" /usr/local/cpanel/whostmgr/docroot/addon_plugins/$ID.png \
+        /usr/local/cpanel/Cpanel/API/AutoInstallSSL.pm \
+        "$ADMIN3X/AutoInstallSSL" "$ADMIN3X/AutoInstallSSL.conf" \
+        /tmp/autoinstallssl_auto_reissue.lock /tmp/autoinstallssl_auto_install.lock \
+        /var/run/autoinstallssl_auto_reissue.lock /var/run/autoinstallssl_auto_install.lock
+    rmdir "$ADMIN3X" 2>/dev/null || true
+    if [ -d "$LEGACY" ]; then
+        chown -R root:root "$LEGACY" && chmod -R go-rwx "$LEGACY"
+    fi
+    echo "  Its settings are kept in $LEGACY. Its orders are moved in WHM > AutoInstall SSL > Move from 3.x."
+fi
+
+# Earlier IDs of this plugin itself: "sslplugin" until 0.39.0, "sslautomation" until 0.44.0. The server's settings,
+# API credentials, logo, ACME subscription, history and move results come over; the old pages, icon, WHM page,
+# cron, hooks, relay, AutoSSL provider and feature name go. The accounts' own lists (~/.sslplugin) keep their place.
+OLDCORES=""
+for OLD in sslplugin sslautomation; do
+    [ -d "/usr/local/cpanel/3rdparty/$OLD" ] || [ -d "/var/cpanel/$OLD" ] || continue
     echo "Moving from the old ID $OLD"
-    [ -d "/var/cpanel/$OLD" ] && [ ! -d "/var/cpanel/$ID" ] && mv "/var/cpanel/$OLD" "/var/cpanel/$ID"
+    if [ "$OLD" = sslplugin ]; then OLDMOD=SslPlugin; else OLDMOD=SslAutomation; fi
+    if [ -d "/var/cpanel/$OLD" ] && [ ! -L "/var/cpanel/$OLD" ]; then
+        mkdir -p "$STATE"
+        for F in "/var/cpanel/$OLD"/* "/var/cpanel/$OLD"/.[!.]*; do
+            [ -e "$F" ] || continue
+            [ -e "$STATE/$(basename "$F")" ] || mv "$F" "$STATE/"
+        done
+        rm -rf "/var/cpanel/$OLD"
+    fi
     OLDPKG="$(mktemp -d)"
     mkdir "$OLDPKG/$OLD"
     printf '[{"type":"link","id":"%s","name":"SSL Certificates","group_id":"security","order":1,"uri":"%s/index.live.php","feature":"%s","icon":"%s.svg","target":"_self"}]\n' "$OLD" "$OLD" "$OLD" "$OLD" > "$OLDPKG/$OLD/install.json"
@@ -31,13 +94,22 @@ if [ -d "/usr/local/cpanel/3rdparty/$OLD" ] || [ -d "/var/cpanel/$OLD" ]; then
     rm -rf "$OLDPKG"
     [ -f "/var/cpanel/apps/$OLD.conf" ] && /usr/local/cpanel/bin/unregister_appconfig "$OLD" >/dev/null 2>&1
     /usr/local/cpanel/bin/manage_hooks delete script "/usr/local/cpanel/3rdparty/$OLD/bin/hook.php" >/dev/null 2>&1 || true
-    rm -f "/etc/cron.d/$OLD" /usr/local/cpanel/Cpanel/API/SslPlugin.pm "/usr/local/cpanel/whostmgr/addonfeatures/$OLD"
-    rm -rf /usr/local/cpanel/bin/admin/SslPlugin "/usr/local/cpanel/whostmgr/docroot/cgi/$OLD" "/usr/local/cpanel/3rdparty/$OLD" "/usr/local/cpanel/3rdparty/$OLD-update"
+    rm -f "/etc/cron.d/$OLD" "/usr/local/cpanel/Cpanel/API/$OLDMOD.pm" "/usr/local/cpanel/whostmgr/addonfeatures/$OLD" \
+        "/usr/local/cpanel/whostmgr/docroot/addon_plugins/$OLD.png" "/var/cpanel/perl/Cpanel/SSL/Auto/Provider/$OLDMOD.pm"
+    rm -rf "/usr/local/cpanel/bin/admin/$OLDMOD" "/usr/local/cpanel/whostmgr/docroot/cgi/$OLD"
+    # AutoSSL keeps working with the same ACME subscription under the provider's new name
+    if grep -q "\"provider\" *: *\"$OLDMOD\"" /var/cpanel/autossl.json 2>/dev/null; then
+        sed -i "s/\"$OLDMOD\"/\"AutoInstallSsl\"/g" /var/cpanel/autossl.json
+    fi
     # packages that had the old feature switched on or off keep that choice under the new name
     for F in /var/cpanel/features/*; do
-        [ -f "$F" ] && sed -i "s/^$OLD=/$ID=/" "$F"
+        [ -f "$F" ] || continue
+        grep -q "^$OLD=" "$F" || continue
+        sed -i "/^$ID=/d; s/^$OLD=/$ID=/" "$F"
     done
-fi
+    # the old program folders go once the new core is in place (this installer may be running from one of them)
+    OLDCORES="$OLDCORES /usr/local/cpanel/3rdparty/$OLD /usr/local/cpanel/3rdparty/$OLD-update"
+done
 
 echo "Core -> $CORE"
 rm -rf "$CORE.new" && mkdir -p "$CORE.new"
@@ -45,15 +117,16 @@ rm -rf "$CORE.new" && mkdir -p "$CORE.new"
 # it as the version to go back to, and installs it again with its own installer
 cp -r "$SRC/src" "$SRC/bin" "$SRC/templates" "$SRC/locales" "$SRC/pages" "$SRC/packaging" "$SRC/VERSION" "$CORE.new/"
 # the one stylesheet, also used by the WHM page (which cannot link to a theme folder)
-mkdir "$CORE.new/assets" && cp "$SRC/pages/cpanel/assets/sslplugin.css" "$CORE.new/assets/"
+mkdir "$CORE.new/assets" && cp "$SRC/pages/cpanel/assets/sslplugin.css" "$CORE.new/assets/" && cp -r "$SRC/pages/cpanel/assets/brand" "$CORE.new/assets/"
 chown -R root:root "$CORE.new" && chmod -R u=rwX,go=rX "$CORE.new"
 rm -rf "$CORE.old"; [ -d "$CORE" ] && mv "$CORE" "$CORE.old"
 mv "$CORE.new" "$CORE" && rm -rf "$CORE.old"
 # from here on everything comes from the installed core: the folder this ran from may have been the old core
 SRC="$CORE"
+for D in $OLDCORES; do rm -rf "$D"; done
 
 # the feature a host switches on or off per package (WHM > Feature Manager)
-echo "$ID:SSL Certificates" > /usr/local/cpanel/whostmgr/addonfeatures/$ID
+echo "$ID:AutoInstall SSL" > /usr/local/cpanel/whostmgr/addonfeatures/$ID
 
 PKG="$(mktemp -d)"
 trap 'rm -rf "$PKG"' EXIT
@@ -71,7 +144,7 @@ for THEME in jupiter meridian; do
 done
 
 # server-wide settings written by the WHM pages; readable by every account, never holds secrets
-mkdir -p /var/cpanel/$ID && chmod 755 /var/cpanel/$ID
+mkdir -p "$STATE" && chown root:root "$STATE" && chmod 755 "$STATE"
 
 # TSS calls (CP-40): the accounts reach the root relay only through this UAPI module and admin binary;
 # the API credentials (credentials.json, 0600) and the relay's own files stay root-only
@@ -114,8 +187,11 @@ chmod 755 "$CORE/bin/hook.php"
     && echo "  registered" || echo "  WARNING: hooks not registered (the scheduler still notices every change, only later)"
 
 echo "WHM pages -> $WHMDIR"
-mkdir -p "$WHMDIR" && cp "$SRC"/pages/whm/* "$WHMDIR/"
+rm -rf "$WHMDIR" && mkdir -p "$WHMDIR" && cp "$SRC"/pages/whm/* "$WHMDIR/"
 chown -R root:root "$WHMDIR" && chmod -R u=rwX,go=rX "$WHMDIR"
+if [ -d /usr/local/cpanel/whostmgr/docroot/addon_plugins ]; then
+    install -o root -g root -m 0644 "$SRC/packaging/whm/$ID.png" /usr/local/cpanel/whostmgr/docroot/addon_plugins/$ID.png
+fi
 /usr/local/cpanel/bin/register_appconfig "$SRC/packaging/whm/$ID.conf" >/dev/null
 
 echo "Installed version $(cat "$CORE/VERSION")."

@@ -1,4 +1,4 @@
-# SSL certificates for cPanel
+# AutoInstall SSL for cPanel
 
 A cPanel & WHM plugin: an account owner pastes a certificate token, and the plugin creates the key, places the
 order, proves the domain, installs the certificate and replaces it before it ends.

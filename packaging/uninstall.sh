@@ -29,5 +29,6 @@ if grep -q '"provider" *: *"AutoInstallSsl"' /var/cpanel/autossl.json 2>/dev/nul
 fi
 rm -f /var/cpanel/perl/Cpanel/SSL/Auto/Provider/AutoInstallSsl.pm
 rm -rf /usr/local/cpanel/bin/admin/AutoInstallSsl /usr/local/cpanel/Cpanel/API/AutoInstallSsl.pm
+rm -f "/usr/local/cpanel/whostmgr/docroot/addon_plugins/$ID.png"
 rm -rf "/usr/local/cpanel/whostmgr/docroot/cgi/$ID" "/usr/local/cpanel/3rdparty/$ID" "/usr/local/cpanel/3rdparty/$ID-update" "/usr/local/cpanel/whostmgr/addonfeatures/$ID" "/var/cpanel/$ID"
 echo "Removed."

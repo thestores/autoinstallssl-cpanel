@@ -329,7 +329,6 @@ return [
     'Replacing' => 'Remplacement',
     'Request it anyway: I know about the points above' => 'Le demander quand même : j\'ai pris connaissance des points ci-dessus',
     'Result' => 'Résultat',
-    'SSL Certificates' => 'Certificats SSL',
     'Save' => 'Enregistrer',
     'Saved' => 'Enregistré',
     'Saved, but no address yet' => 'Enregistré, mais pas encore d\'adresse',

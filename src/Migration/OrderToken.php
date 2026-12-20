@@ -14,7 +14,7 @@ use SslPlugin\Order\CertBundle;
 use SslPlugin\Version;
 
 /**
- * The token of an order the earlier plugin AutoInstall SSL 3.x kept no token for, read as root by the order's
+ * The token of an order the earlier version, AutoInstall SSL 3.x, kept no token for, read as root by the order's
  * number with the reseller API credentials (only an order of that reseller account answers).
  *
  * The 3.x order list lives in the customer's home and the customer can write any order number into it, so a token
@@ -44,10 +44,10 @@ final class OrderToken
     public function verified(string $order, string $domain): Token|string
     {
         if (preg_match('/^[0-9]{1,15}$/', $order) !== 1) {
-            return 'The earlier plugin has neither a token nor a usable order number for this order. The customer adds the token on the AutoInstall SSL page.';
+            return 'The earlier version has neither a token nor a usable order number for this order. The customer adds the token on the AutoInstall SSL page.';
         }
         if ($this->header === null) {
-            return 'The earlier plugin kept no token for this order, and no reseller API credentials are saved to read it with. Save them on the Settings page first.';
+            return 'The earlier version kept no token for this order, and no reseller API credentials are saved to read it with. Save them on the Settings page first.';
         }
         try {
             $item = $this->get($order, '');

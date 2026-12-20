@@ -32,7 +32,7 @@ use SslPlugin\Worker\LogBook;
  *   ?page=logs       what the accounts' runs and pages did: Gateway calls, problems (&account=, &problems=1,
  *                    &download=1 gives the same entries as a text file for support)
  *   ?page=diagnostics  one text file for support: versions, scheduler, settings, certificates, recent problems
- *   ?page=migrate    orders of the earlier plugin AutoInstall SSL 3.x: look for them, move them (POST do=look|run, both
+ *   ?page=migrate    orders of the earlier version, AutoInstall SSL 3.x,: look for them, move them (POST do=look|run, both
  *                    run bin/migrate.php in the background) and take its reseller API credentials over (do=credentials)
  */
 final class WhmApp
@@ -66,7 +66,7 @@ final class WhmApp
         /** starts bin/migrate.php look|run in the background, true when it was started @var (\Closure(string):bool)|null */
         private readonly ?\Closure $startMigration = null,
         private readonly string $migrationFile = '/var/cpanel/autoinstallssl/migration.json',
-        private readonly string $oldPluginDir = '/usr/local/cpanel/base/frontend/jupiter/autoinstallssl',
+        private readonly string $oldPluginDir = OldCredentials::LEGACY,
         private readonly string $oldSettings = OldCredentials::SETTINGS,
         private readonly string $oldKeyFile = OldCredentials::KEYFILE,
     ) {
@@ -196,10 +196,11 @@ final class WhmApp
             'version'   => Version::current(),
             'newVersion' => ($state = $this->updates()->state())['available'] ? (string)$state['latest'] : '',
             'oldPlugin' => $this->oldPluginHere(),
+            'moveWaits' => $this->oldPluginHere() && !is_file($this->migrationFile),
         ]);
     }
 
-    /** Is the earlier plugin AutoInstall SSL 3.x (or what it left behind) on this server */
+    /** Did this version take the place of AutoInstall SSL 3.x on this server (the installer set its settings aside) */
     private function oldPluginHere(): bool
     {
         return is_dir($this->oldPluginDir) || is_file($this->oldSettings) || is_file($this->migrationFile);
@@ -264,7 +265,6 @@ final class WhmApp
             'running'    => ($state['running'] ?? false) === true && time() - (int)($state['started_at'] ?? 0) < 3600,
             'action'     => (string)($state['action'] ?? ''),
             'finishedAt' => (int)($state['finished_at'] ?? 0),
-            'oldPlugin'  => is_dir($this->oldPluginDir),
             'canTake'    => array_values(array_filter($oldPairs, static fn (string $mode): bool => $credentials->pair($mode) === null)) !== [],
             'missing'    => $credentials->pair(Environment::PRODUCTION) === null && $credentials->pair(Environment::SANDBOX) === null,
         ]);

@@ -8,7 +8,7 @@
 // VERSION in that commit must say X.Y.Z, and CHANGELOG.md must have a "## X.Y.Z" entry (it becomes the notes).
 //
 // Output in dist/X.Y.Z/:
-//   sslplugin-cpanel-X.Y.Z.zip
+//   autoinstallssl-cpanel-X.Y.Z.zip
 //   release.json      format, product, version, released, notes, min_php, asset, size, sha256,
 //                     files (path -> SHA-256, read back from the ZIP itself)
 //   release.json.sig  {"key": "<key name>", "sig": "<base64 Ed25519 signature of release.json's exact bytes>"}
@@ -24,7 +24,7 @@ const zlib = require('zlib');
 const { execFileSync } = require('child_process');
 const { readPrivate } = require('./sign.js');
 
-const PRODUCT = 'sslplugin-cpanel';
+const PRODUCT = 'autoinstallssl-cpanel';
 const PARTS = ['src', 'bin', 'templates', 'locales', 'pages', 'packaging', 'VERSION'];
 const root = path.resolve(__dirname, '..');
 const fail = (text) => { console.error('ERROR: ' + text); process.exit(1); };
