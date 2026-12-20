@@ -207,6 +207,29 @@ return [
         same(1, $alerts($dir2, $mailer)->run($now));
         check(str_contains($mailer->sent[1]['subject'], 'was cancelled'), 'cancelled');
 
+        // cancelled before anything was installed: one mail that no certificate will come, then nothing more
+        $dir4    = $home();
+        $mailer4 = new FakeMailer();
+        $add($dir4, static function (Record $r): void {
+            $r->stage     = Snapshot::STAGE_ENDED;
+            $r->installed = null;
+        });
+        $run4 = $alerts($dir4, $mailer4);
+        same(1, $run4->run($now));
+        check(str_contains($mailer4->sent[0]['subject'], 'was cancelled'), 'cancelled before install: subject');
+        check(str_contains(str_replace("\n", ' ', $mailer4->sent[0]['body']), 'before the certificate was installed'), 'cancelled before install: says so');
+        same(0, $run4->run($now + 3600), 'told once');
+
+        // an order that ran to its end without an installed certificate is not a cancellation
+        $dir5    = $home();
+        $mailer5 = new FakeMailer();
+        $add($dir5, static function (Record $r) use ($now): void {
+            $r->stage       = Snapshot::STAGE_ENDED;
+            $r->installed   = null;
+            $r->orderEndsAt = $now - 10;
+        });
+        same(0, $alerts($dir5, $mailer5)->run($now), 'ended, not cancelled: no mail');
+
         $dir3 = $home();
         $add($dir3, static function (Record $r) use ($now, $day): void {
             $r->installed['not_after'] = $now + 3 * $day;
