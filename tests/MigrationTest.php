@@ -13,6 +13,7 @@ use SslPlugin\Gateway\Token;
 use SslPlugin\Migration\Mover;
 use SslPlugin\Migration\OldCredentials;
 use SslPlugin\Migration\OldStore;
+use SslPlugin\Migration\OrderToken;
 use SslPlugin\Order\CertBundle;
 use SslPlugin\Order\Installer;
 use SslPlugin\Order\Redeemer;
@@ -151,6 +152,52 @@ return [
         $result = $m->move('459718');
         same('moved', $result['state'], $result['text']);
         same('3x-key', $store->read()->get($result['record'])->keyId);
+    },
+    'migrate: root reads a missing token by order number only when the website serves that order\'s certificate' => static function () use ($theirs, $other, $files, $tokenId, $tokenCode): void {
+        $value  = rtrim(base64_encode($tokenId . '#!' . $tokenCode), '=');
+        $order  = new HttpResponse(200, (string)json_encode(['items' => [['id' => '459718', 'token' => $value]]]));
+        $env    = new Environment(Environment::SANDBOX);
+        $served = static fn (string $cert): Closure => static fn (string $host): string => $host === 'www.example.tld' ? CertBundle::fingerprintOf($cert) : '';
+
+        $wire  = new FakeTransport([$order, $files]);
+        $found = (new OrderToken($wire, $env, 'Basic abc', $served($theirs['cert'])))->verified('459718', 'example.tld');
+        check($found instanceof Token && $found->value() === $value, 'given: the website (www.) serves it');
+        same('Basic abc', substr((string)array_values(array_filter($wire->sent[0]['headers'], static fn (string $h): bool => str_starts_with($h, 'Authorization: ')))[0], 15));
+        check(str_ends_with($wire->sent[1]['url'], '/certificates/tls/459718/files'), 'files read by the order number too');
+
+        $refused = (new OrderToken(new FakeTransport([$order, $files]), $env, 'Basic abc', $served($other['cert'])))->verified('459718', 'example.tld');
+        check(is_string($refused) && str_contains($refused, 'does not use the certificate'), 'another certificate on the website: no token');
+        $none = (new OrderToken(new FakeTransport(new SslPlugin\Gateway\TransportException('must not be called', false)), $env, null, $served($theirs['cert'])))->verified('459718', 'example.tld');
+        check(is_string($none) && str_contains($none, 'no reseller API credentials'), 'no credentials saved');
+        $foreign = (new OrderToken(new FakeTransport(new HttpResponse(404, '{}')), $env, 'Basic abc', $served($theirs['cert'])))->verified('459718', 'example.tld');
+        check(is_string($foreign) && str_contains($foreign, 'another reseller account'), 'not an order of this reseller');
+        $denied = (new OrderToken(new FakeTransport(new HttpResponse(401, '{}')), $env, 'Basic abc', $served($theirs['cert'])))->verified('459718', 'example.tld');
+        check(is_string($denied) && str_contains($denied, 'not accepted'), 'credentials refused');
+        $mixed = new HttpResponse(200, (string)json_encode(['items' => [['id' => '459999', 'token' => $value]]]));
+        check(is_string((new OrderToken(new FakeTransport([$mixed, $files]), $env, 'Basic abc', $served($theirs['cert'])))->verified('459718', 'example.tld')), 'an answer for another order gives nothing');
+        check(is_string((new OrderToken(new FakeTransport([$order, $files]), $env, 'Basic abc', $served($theirs['cert'])))->verified('45 97', 'example.tld')), 'only an order number is looked up');
+    },
+    'migrate: a row with no token moves with the token root read, and never installs anything with it' => static function () use ($home, $cpanel, $mover, $row, $theirs, $other, $issued, $files, $tokenId, $tokenCode): void {
+        $given = Token::parse(rtrim(base64_encode($tokenId . '#!' . $tokenCode), '='));
+        $bare  = $row(['token_id' => '', 'token_code' => '']);
+
+        $dir  = $home(['459718' => $bare]);
+        $uapi = $cpanel($dir, $theirs['cert']);
+        [$m, $store] = $mover($dir, $uapi, new FakeTransport([$issued, $files, $files]));
+        same('no_token', $m->look()[0]['state'], 'without root\'s token');
+        $result = $m->moveAll(['459718' => $given])[0];
+        same('moved', $result['state'], $result['text']);
+        same(0, $uapi->state['installs']);
+        same(2, (new OldStore($dir))->rows()['459718']['status']);
+
+        $dir  = $home(['459718' => $bare]);
+        $uapi = $cpanel($dir, $other['cert']); // since root looked, the website got another certificate (even a self-made one)
+        [$m, $store] = $mover($dir, $uapi, new FakeTransport([$issued, $files, $files]));
+        $result = $m->move('459718', $given);
+        same('not_used', $result['state']);
+        same(0, $uapi->state['installs'], 'not installed over it');
+        same([], $store->read()->all(), 'and not kept');
+        same(0, (new OldStore($dir))->rows()['459718']['status'], '3.x row untouched');
     },
     'migrate: an order whose website uses another certificate now is not moved' => static function () use ($home, $cpanel, $mover, $row, $other, $issued, $files): void {
         $dir  = $home(['459718' => $row()]);

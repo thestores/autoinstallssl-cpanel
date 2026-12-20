@@ -14,10 +14,17 @@ declare(strict_types=1);
  *   migrate.php look              which 3.x orders there are and whether each can move (nothing changes)
  *   migrate.php run               move every order that can move now
  *   migrate.php run --only=USER   one account
+ *
+ * For a 3.x order with no token kept, root reads the token by the order number with the reseller API credentials,
+ * and hands it to the account only when the order's domain belongs to that account and its website on this server
+ * serves the order's certificate already (OrderToken). The token goes on the standard input, never the command line.
  */
 
 use SslPlugin\Config;
+use SslPlugin\Gateway\Credentials;
+use SslPlugin\Gateway\CurlTransport;
 use SslPlugin\Migration\OldStore;
+use SslPlugin\Migration\OrderToken;
 use SslPlugin\Worker\HookEvent;
 use SslPlugin\Worker\LogBook;
 
@@ -46,8 +53,8 @@ foreach ($argv as $argument) {
         }
     }
 }
-$runAs = is_executable('/usr/sbin/runuser') ? '/usr/sbin/runuser' : (is_executable('/sbin/runuser') ? '/sbin/runuser' : '');
-if ($runAs === '') {
+$runUser = is_executable('/usr/sbin/runuser') ? '/usr/sbin/runuser' : (is_executable('/sbin/runuser') ? '/sbin/runuser' : '');
+if ($runUser === '') {
     fwrite(STDERR, "runuser was not found on this server.\n");
     exit(1);
 }
@@ -79,38 +86,50 @@ $write = static function (array $state): void {
 };
 $write($state);
 
-$sandbox = Config::load()->environment()->mode() === \SslPlugin\Gateway\Environment::SANDBOX;
-$moved   = 0;
-foreach (glob('/var/cpanel/users/*') ?: [] as $file) {
-    $user = basename($file);
-    if (!preg_match('/^[a-z0-9][a-z0-9_.-]{0,31}$/', $user) || $user === 'system' || ($only !== '' && $user !== $only)) {
-        continue;
-    }
-    $account = posix_getpwnam($user);
-    if ($account === false || (int)$account['uid'] === 0 || !is_dir((string)$account['dir'])) {
-        continue;
-    }
-    if (!(new OldStore((string)$account['dir']))->exists()) {
-        unset($state['accounts'][$user]);
-        continue;
-    }
-    if (file_exists('/var/cpanel/suspended/' . $user)) {
-        $state['accounts'][$user] = ['error' => 'The account is suspended; it was left as it is.', 'rows' => []];
-        continue;
-    }
-    $env = ['PATH' => '/usr/local/cpanel/3rdparty/bin:/usr/local/bin:/usr/bin:/bin', 'HOME' => (string)$account['dir'], 'USER' => $user, 'LOGNAME' => $user, 'LANG' => 'C'];
-    if ($sandbox) {
-        $env['SSLPLUGIN_ENV'] = 'sandbox';
+$environment = Config::load()->environment();
+$sandbox     = $environment->mode() === \SslPlugin\Gateway\Environment::SANDBOX;
+$header      = Credentials::load()->header($environment->mode());
+// which account each domain belongs to and where its SSL site listens, from cPanel's own list (root only):
+// "domain: user==owner==type==parent==docroot==ip:80==ip:443==..."
+$owners = [];
+$listen = [];
+foreach (@file('/etc/userdatadomains', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
+    [$domain, $rest] = array_map('trim', explode(':', $line, 2) + [1 => '']);
+    $fields = explode('==', $rest);
+    $domain = strtolower($domain);
+    $owners[$domain] = $fields[0] ?? '';
+    $listen[$domain] = $fields[6] ?? '';
+}
+$served = static function (string $host) use ($listen): string {
+    $domain = (string)preg_replace('/^www\./', '', $host);
+
+    return OrderToken::servedHere($host, ($listen[$domain] ?? '') !== '' ? $listen[$domain] : '127.0.0.1:443');
+};
+$lookup = $header !== null ? new OrderToken(new CurlTransport(), $environment, $header, $served) : null;
+
+/**
+ * Runs one sslplugin.php command as the account; tokens (if any) go on its standard input.
+ *
+ * @param array<string,string>|null $tokens
+ * @return array{0:mixed,1:string} the decoded report, and why there is none
+ */
+$runAs = static function (string $user, array $env, string $command, ?array $tokens) use ($runUser): array {
+    if ($tokens !== null) {
+        $env['SSLPLUGIN_TOKENS_ON_STDIN'] = '1';
     }
     $process = proc_open(
-        [$runAs, '-u', $user, '--', SP_PHP, __DIR__ . '/sslplugin.php', $action === 'look' ? 'migrate:look' : 'migrate:run'],
-        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+        [$runUser, '-u', $user, '--', SP_PHP, __DIR__ . '/sslplugin.php', $command],
+        [0 => $tokens !== null ? ['pipe', 'r'] : ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes,
         '/',
         $env,
     );
     if (!is_resource($process)) {
-        continue;
+        return [null, 'it could not be started'];
+    }
+    if ($tokens !== null) {
+        fwrite($pipes[0], (string)json_encode(['tokens' => $tokens]));
+        fclose($pipes[0]);
     }
     stream_set_blocking($pipes[1], false);
     $out      = '';
@@ -136,6 +155,79 @@ foreach (glob('/var/cpanel/users/*') ?: [] as $file) {
     }
     fclose($pipes[1]);
     proc_close($process);
+    $report = json_decode($out, true);
+
+    return [$why === '' ? $report : null, $why !== '' ? $why : (is_array($report) ? '' : 'it ended without a report (see the PHP error log)')];
+};
+$moved   = 0;
+foreach (glob('/var/cpanel/users/*') ?: [] as $file) {
+    $user = basename($file);
+    if (!preg_match('/^[a-z0-9][a-z0-9_.-]{0,31}$/', $user) || $user === 'system' || ($only !== '' && $user !== $only)) {
+        continue;
+    }
+    $account = posix_getpwnam($user);
+    if ($account === false || (int)$account['uid'] === 0 || !is_dir((string)$account['dir'])) {
+        continue;
+    }
+    if (!(new OldStore((string)$account['dir']))->exists()) {
+        unset($state['accounts'][$user]);
+        continue;
+    }
+    if (file_exists('/var/cpanel/suspended/' . $user)) {
+        $state['accounts'][$user] = ['error' => 'The account is suspended; it was left as it is.', 'rows' => []];
+        continue;
+    }
+    $env = ['PATH' => '/usr/local/cpanel/3rdparty/bin:/usr/local/bin:/usr/bin:/bin', 'HOME' => (string)$account['dir'], 'USER' => $user, 'LOGNAME' => $user, 'LANG' => 'C'];
+    if ($sandbox) {
+        $env['SSLPLUGIN_ENV'] = 'sandbox';
+    }
+    $why    = '';
+    $report = null;
+    $first  = null;
+    $tokens = [];
+    $notes  = [];
+    $out    = '';
+    if ($lookup !== null) {
+        // first see which rows have no token, then read those by order number (checked, see OrderToken)
+        [$first, $why] = $runAs($user, $env, 'migrate:look', null);
+        foreach ($why === '' && is_array($first['rows'] ?? null) ? $first['rows'] : [] as $row) {
+            $order  = (string)($row['order'] ?? '');
+            $domain = strtolower((string)($row['domain'] ?? ''));
+            if (($row['state'] ?? '') !== 'no_token' || $order === '') {
+                continue;
+            }
+            if (($owners[$domain] ?? '') !== $user) {
+                $notes[$order] = 'The website of this order is not one of this account, so its token was not read by the order number.';
+                continue;
+            }
+            $found = $lookup->verified($order, $domain);
+            if ($found instanceof \SslPlugin\Gateway\Token) {
+                $tokens[$order] = $found->value();
+            } else {
+                $notes[$order] = $found;
+            }
+        }
+    }
+    if ($why === '') {
+        if ($action === 'look' && $lookup !== null) {
+            $report = $first;
+        } else {
+            [$report, $why] = $runAs($user, $env, $action === 'look' ? 'migrate:look' : 'migrate:run', $action === 'run' && $tokens !== [] ? $tokens : null);
+        }
+    }
+    if (is_array($report ?? null) && is_array($report['rows'] ?? null)) {
+        foreach ($report['rows'] as $i => $row) {
+            $order = (string)($row['order'] ?? '');
+            if (($row['state'] ?? '') === 'no_token' && isset($tokens[$order])) {
+                $report['rows'][$i]['state'] = 'movable';
+                $report['rows'][$i]['text']  = 'Ready: the token is read with your reseller API credentials, and the website uses this order\'s certificate.';
+            } elseif (($row['state'] ?? '') === 'no_token' && isset($notes[$order])) {
+                $report['rows'][$i]['text'] = $notes[$order];
+            }
+        }
+    }
+    $out = json_encode($report ?? null);
+    unset($tokens);
 
     $report = json_decode($out, true);
     $rows   = [];

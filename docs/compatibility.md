@@ -60,6 +60,7 @@ certificates; no production server has run it yet.
 | HTTPS redirect per website | Tried |
 | Update from inside WHM: install, refusals, automatic undo, going back | Tried with a test release and test key |
 | Move from AutoInstall SSL 3.8.1: an order placed, issued and installed by 3.x, moved without a reinstall | Tried (TheSSLStore sandbox, account with 94 keys) |
+| Move from 3.x, order with no saved token: token read by order number (reseller credentials), served-certificate check | Tried (TheSSLStore sandbox) |
 
 ## Not there yet
 

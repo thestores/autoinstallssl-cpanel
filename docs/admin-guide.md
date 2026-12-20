@@ -31,9 +31,14 @@ server) moves its orders over:
   old plugin's row is then switched off (shown there as "Moved to SSL Automation"), so its tasks leave the order
   alone.
 - Not moved, with the reason on the page: orders the old plugin replaced itself, orders that ended, orders whose
-  domain left the account, orders without a saved token (the customer adds the token on the page), orders whose
-  website uses another certificate now, and orders the old plugin is about to install a new certificate for
-  (move those later).
+  domain left the account, orders whose website uses another certificate now, and orders the old plugin is about
+  to install a new certificate for (move those later).
+- **Orders the old plugin kept no token for** are read by their order number with the reseller API credentials
+  saved here. Because a customer can edit the old plugin's list, the token is used only when the order's domain
+  belongs to that account and its website on this server already serves the order's certificate; such an order
+  is taken over as it is, never installed anew. Otherwise (no credentials, an order of another reseller account,
+  another certificate on the website) the page says why, and the customer adds the token on the SSL Automation
+  page.
 - **Take over the credentials** copies the old plugin's reseller API credentials (3.8.x keeps them encrypted) for a
   mode that has none here; credentials saved here are never replaced.
 

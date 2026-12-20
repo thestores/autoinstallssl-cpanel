@@ -203,7 +203,20 @@ try {
                 new SiteCertificates($uapi),
                 $keys,
             );
-            $rows = $command === 'migrate:look' ? $mover->look() : (isset($argv[2]) ? [$mover->move((string)$argv[2])] : $mover->moveAll());
+            // migrate:run: tokens root read by order number (bin/migrate.php, after checking the website serves
+            // the order's certificate) come on standard input as {"tokens":{"<order>":"<token>"}}
+            $given = [];
+            if ($command === 'migrate:run' && getenv('SSLPLUGIN_TOKENS_ON_STDIN') === '1') {
+                $input = json_decode((string)stream_get_contents(STDIN, 65536), true);
+                foreach (is_array($input['tokens'] ?? null) ? $input['tokens'] : [] as $order => $value) {
+                    try {
+                        $given[(string)$order] = Token::parse((string)$value);
+                    } catch (InvalidTokenException $e) {
+                        // left out: the row stays "needs a token"
+                    }
+                }
+            }
+            $rows = $command === 'migrate:look' ? $mover->look() : (isset($argv[2]) ? [$mover->move((string)$argv[2], $given[(string)$argv[2]] ?? null)] : $mover->moveAll($given));
             echo json_encode(['rows' => $rows], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), "\n";
             exit(0);
 
