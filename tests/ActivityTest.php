@@ -92,6 +92,31 @@ return [
         check(str_contains($unknown, 'Placed the order') && str_contains($unknown, 'Changed how a name is proved'), 'an unknown id shows everything');
     },
 
+    'activity log: the same warning or error is written once, a different one and routine calls always' => static function (): void {
+        $dir = sys_get_temp_dir() . '/sslplugin-activity-' . bin2hex(random_bytes(5));
+        mkdir($dir, 0700);
+        $log  = new ActivityLog($dir);
+        $fail = ['method' => 'GET', 'path' => '/certificates/tls/abc', 'status' => 503, 'response' => ['message' => 'No API credentials are saved for this server.']];
+        $log->gateway($fail);
+        $log->gateway($fail);
+        $log->gateway(['path' => '/certificates/tls/other'] + $fail);
+        $log->gateway($fail);
+        same(2, count($log->recent()), 'one line per order, not one per run');
+        $ok = ['method' => 'GET', 'path' => '/certificates/tls/abc', 'status' => 200];
+        $log->gateway($ok);
+        $log->gateway($ok);
+        same(4, count($log->recent()), 'routine calls are all kept');
+        $log->note('warning', 'The certificate could not be installed.');
+        $log->note('warning', 'The certificate could not be installed.');
+        $log->note('info', 'Installed.');
+        $log->note('info', 'Installed.');
+        same(7, count($log->recent()), 'notes: a repeated warning once, information always');
+        // an older line of the same kind does not silence a new one
+        $lines = array_map(static fn (string $l): string => (string)json_encode(['t' => time() - ActivityLog::REPEAT_QUIET - 5] + (array)json_decode($l, true)), file($log->path(), FILE_IGNORE_NEW_LINES));
+        file_put_contents($log->path(), implode("\n", $lines) . "\n");
+        $log->gateway($fail);
+        same(8, count($log->recent()), 'said again after the quiet time');
+    },
     'activity page: empty log and links from the list and the certificate page' => static function () use ($setup): void {
         [, $app, $ids] = $setup();
         check(str_contains($app->handle('GET', ['page' => 'activity'], []), 'Nothing yet'), 'empty');
