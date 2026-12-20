@@ -192,7 +192,8 @@ final class Reissuer
                 $r->ownsKey($key['id']);
                 $r->operation['data']['key_id'] = $key['id'];
             });
-            $csr = LocalCsr::build($this->keys->keyText($key['id']), $names[0]);
+            // an OV / EV certificate keeps the organisation it was issued to
+            $csr = LocalCsr::build($this->keys->keyText($key['id']), $names[0], EnrollRequest::subjectOf(is_array($record->choices['organization'] ?? null) ? $record->choices['organization'] : null));
         } catch (PanelException | \InvalidArgumentException $e) {
             throw $this->fail($recordId, new ReissueException(Lang::t('{panel} could not create the private key for the new certificate.', ['panel' => PanelName::get()]) . ' ' . $e->getMessage(), PanelName::tag() . ' · ' . $trace));
         }
@@ -242,7 +243,8 @@ final class Reissuer
 
         // 3. placed: from now on the new key is the one the order's next certificate belongs to
         $look   = $this->look($token);
-        $record = $this->change($recordId, static function (Record $r) use ($key, $look, $changed, $after, $wanted): void {
+        $asDns  = array_values(array_filter($wanted, static fn (string $n): bool => !in_array($n, $current, true) && $methodOf($n) === DomainState::METHOD_DNS));
+        $record = $this->change($recordId, static function (Record $r) use ($key, $look, $changed, $after, $wanted, $asDns): void {
             self::adopt($r, (string)$key['id'], (string)$key['type']);
             if ($changed) {
                 $r->names = $after;
@@ -257,6 +259,7 @@ final class Reissuer
                 $r->stage        = Snapshot::STAGE_PENDING;
                 $r->vendorStatus = 'reissuepending';
             }
+            Prover::wantDns($r, $asDns);
         });
 
         return $record;
@@ -361,6 +364,7 @@ final class Reissuer
         $r->unseenSince     = 0;
         $r->reissueFailures = 0;
         $r->recheckedAt     = 0;
+        $r->confirmed       = null;
         $r->installTriedAt  = 0;
         $r->lastError       = '';
         $r->finish();

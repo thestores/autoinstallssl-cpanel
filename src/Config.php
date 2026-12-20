@@ -8,12 +8,12 @@ use SslPlugin\Gateway\Environment;
 
 /**
  * Server-wide settings the hosting provider makes in WHM. The file is written by root and only read here:
- *   /var/cpanel/sslplugin/config.json   (0644, no secrets in it)
+ *   /var/cpanel/sslautomation/config.json   (0644, no secrets in it)
  * A missing or broken file means defaults, never an error page for the customer.
  */
 final class Config
 {
-    public const FILE = '/var/cpanel/sslplugin/config.json';
+    public const FILE = '/var/cpanel/sslautomation/config.json';
 
     /** @var array<string,mixed> */
     private array $data;
@@ -49,6 +49,22 @@ final class Config
     public function logo(): string
     {
         return \SslPlugin\Branding\Logo::dataUri($this->dir, (string)($this->data['logo'] ?? ''));
+    }
+
+    /**
+     * The logo as a picture for an e-mail; null when there is none or it is a WebP picture, which many mail
+     * programs cannot show (the mail then carries the brand name instead).
+     *
+     * @return array{type:string,bytes:string}|null
+     */
+    public function logoImage(): ?array
+    {
+        if (!preg_match('#^data:(image/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$#', $this->logo(), $match)) {
+            return null;
+        }
+        $bytes = base64_decode($match[2], true);
+
+        return is_string($bytes) && $bytes !== '' ? ['type' => $match[1], 'bytes' => $bytes] : null;
     }
 
     /** Accent colour as #rrggbb, or '' for the default. Anything else is ignored: it ends up in a style attribute. */

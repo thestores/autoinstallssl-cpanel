@@ -17,6 +17,11 @@ tar --exclude=.git --exclude=dist --exclude=qa.env -czf - . | S "rm -rf $DIR && 
 if [ "$WHAT" = lint ] || [ "$WHAT" = all ]; then
   S "cd $DIR && fail=0; for f in \$(find . -name '*.php'); do $PHP -l \"\$f\" >/dev/null 2>/tmp/lint.err || { cat /tmp/lint.err; fail=1; }; done; [ \$fail = 0 ] && echo \"lint OK (\$(find . -name '*.php' | wc -l) files, PHP \$($PHP -r 'echo PHP_VERSION;'))\"; exit \$fail"
 fi
+if [ "$WHAT" = lint ] || [ "$WHAT" = all ]; then
+  # the AutoSSL provider with cPanel's own Perl and libraries (its parent, the Let's Encrypt provider, lives in /var/cpanel/perl)
+  S "cd $DIR && sudo /usr/local/cpanel/3rdparty/bin/perl -I/usr/local/cpanel -I/var/cpanel/perl -c packaging/autossl/SslAutomation.pm 2>&1 | tail -3"
+fi
 if [ "$WHAT" = test ] || [ "$WHAT" = all ]; then
-  S "cd $DIR && $PHP tests/run.php"
+  # the tests leave their temporary folders behind; clear older ones first so /tmp never runs out of inodes again
+  S "find /tmp -maxdepth 1 -user \$(id -un) \( -name 'sslplugin-*' -o -name 'acmeca*' -o -name 'spcsr*' \) -mmin +60 -exec rm -rf {} + 2>/dev/null; cd $DIR && $PHP tests/run.php"
 fi

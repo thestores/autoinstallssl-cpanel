@@ -1,0 +1,279 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SslPlugin\Migration;
+
+use SslPlugin\Gateway\Client;
+use SslPlugin\Gateway\GatewayException;
+use SslPlugin\Gateway\InvalidTokenException;
+use SslPlugin\Gateway\Token;
+use SslPlugin\Order\CertBundle;
+use SslPlugin\Order\InstallException;
+use SslPlugin\Order\Installer;
+use SslPlugin\Order\RedeemException;
+use SslPlugin\Order\Redeemer;
+use SslPlugin\Order\Snapshot;
+use SslPlugin\Panel\Domains;
+use SslPlugin\Panel\PanelException;
+use SslPlugin\Panel\Sites;
+use SslPlugin\Store\AccountStore;
+use SslPlugin\Store\StoreData;
+
+/**
+ * Moves the orders of the earlier plugin "AutoInstall SSL" 3.x over to this one, for one cPanel account. Runs as
+ * the account. Both plugins can be installed side by side; an order is moved like this:
+ *
+ *  1. the token 3.x saved (its TokenID and TokenCode) becomes this plugin's token: the same 40 characters
+ *     "TokenID#!TokenCode", base64 encoded, which is what the customer gets today,
+ *  2. the order is checked with the certificate service and goes onto this account's list,
+ *  3. an issued order's certificate is installed from its files with the key 3.x made, found in cPanel: nothing
+ *     is reissued and the website keeps the same certificate. An order whose certificate the website does not use
+ *     now (the customer put another one there since) is not moved: it would put itself back over what is there,
+ *  4. the 3.x row is switched off with the state 3.x itself uses for "replaced", so its tasks leave the order alone.
+ *
+ * When step 2 or 3 does not work out nothing is kept here and the 3.x row stays as it was. The customer is never
+ * asked for a token. A token is never shown or logged.
+ */
+final class Mover
+{
+    /** what a switched-off row shows in 3.x as its reason, and how a moved row is recognised */
+    public const MARK = 'Moved to SSL Automation';
+
+    public const MOVABLE  = 'movable';   // can be moved now
+    public const MOVED    = 'moved';     // moved before
+    public const REPLACED = 'replaced';  // 3.x replaced it with a newer order itself: nothing to move
+    public const BUSY     = 'busy';      // 3.x waits to install a new certificate of this order: move it later
+    public const NO_TOKEN = 'no_token';  // 3.x has no usable token: the customer adds it on the page
+    public const GONE     = 'gone';      // the domain is not in this account any more
+    public const ENDED    = 'ended';     // the order was cancelled or has ended
+    public const NOT_USED = 'not_used';  // the website uses another certificate now
+    public const FAILED   = 'failed';    // the move was tried and did not work out (text says why)
+
+    public function __construct(
+        private readonly OldStore $old,
+        private readonly AccountStore $store,
+        private readonly Client $client,
+        private readonly Redeemer $redeemer,
+        private readonly Installer $installer,
+        private readonly Domains $domains,
+        private readonly Sites $sites,
+    ) {
+    }
+
+    /**
+     * The 3.x rows of this account and what would happen to each; nothing is changed.
+     *
+     * @return list<array{order:string,domain:string,state:string,text:string}>
+     */
+    public function look(): array
+    {
+        $list = [];
+        foreach ($this->old->rows() as $order => $row) {
+            $state  = $this->state($row);
+            $list[] = ['order' => (string)$order, 'domain' => self::domain($row), 'state' => $state, 'text' => self::text($state)];
+        }
+
+        return $list;
+    }
+
+    /**
+     * Moves every row that can be moved now.
+     *
+     * @return list<array{order:string,domain:string,state:string,text:string,record?:string}>
+     */
+    public function moveAll(): array
+    {
+        $list = [];
+        foreach ($this->old->rows() as $order => $row) {
+            $list[] = $this->state($row) === self::MOVABLE ? $this->move((string)$order) : ['order' => (string)$order, 'domain' => self::domain($row), 'state' => $this->state($row), 'text' => self::text($this->state($row))];
+        }
+
+        return $list;
+    }
+
+    /** @return array{order:string,domain:string,state:string,text:string,record?:string} */
+    public function move(string $order): array
+    {
+        $row    = $this->old->rows()[$order] ?? null;
+        $domain = is_array($row) ? self::domain($row) : '';
+        if (!is_array($row)) {
+            return ['order' => $order, 'domain' => '', 'state' => self::FAILED, 'text' => 'The earlier plugin has no such order.'];
+        }
+        $state = $this->state($row);
+        if ($state !== self::MOVABLE) {
+            return ['order' => $order, 'domain' => $domain, 'state' => $state, 'text' => self::text($state)];
+        }
+        $token = self::token($row);
+        if ($token === null) {
+            return ['order' => $order, 'domain' => $domain, 'state' => self::NO_TOKEN, 'text' => self::text(self::NO_TOKEN)];
+        }
+
+        try {
+            $redeemed = $this->redeemer->redeem($token->value());
+        } catch (RedeemException $e) {
+            return ['order' => $order, 'domain' => $domain, 'state' => self::ENDED, 'text' => self::text(self::ENDED)];
+        } catch (InvalidTokenException $e) {
+            return ['order' => $order, 'domain' => $domain, 'state' => self::NO_TOKEN, 'text' => self::text(self::NO_TOKEN)];
+        } catch (GatewayException $e) {
+            return ['order' => $order, 'domain' => $domain, 'state' => self::FAILED, 'text' => 'The certificate service did not accept the saved token: ' . $e->getMessage()];
+        }
+        $record = $redeemed['record'];
+        $added  = $redeemed['added'];
+        $oldKey = (string)($row['key_id'] ?? '') !== '' ? (string)$row['key_id'] : (string)($row['pending_key_id'] ?? '');
+        if ($added && $record->keyId === '' && preg_match('/^[A-Za-z0-9_.-]{1,200}$/', $oldKey) === 1) {
+            // the key 3.x made is tried first: an account with many keys may have it beyond the ones a search looks at
+            $record = $this->store->update(static function (StoreData $data) use ($record, $oldKey) {
+                $now        = $data->get($record->id) ?? $record;
+                $now->keyId = $oldKey;
+                $data->put($now);
+
+                return $now;
+            });
+        }
+        $undo   = function () use ($record, $added): void {
+            if ($added) {
+                $this->store->update(static fn (StoreData $data) => $data->remove($record->id));
+            }
+        };
+
+        if ($redeemed['snapshot']->stage === Snapshot::STAGE_ISSUED) {
+            try {
+                $theirs = $this->orderCertificates($token);
+                if ($theirs === []) {
+                    $undo();
+
+                    return ['order' => $order, 'domain' => $domain, 'state' => self::FAILED, 'text' => 'The certificate of this order could not be read from the certificate service. Please try again later.'];
+                }
+                $served = $this->sites->fingerprint($domain);
+                if ($served !== '' && !in_array($served, $theirs, true) && $this->servesValidOther($domain)) {
+                    $undo();
+
+                    return ['order' => $order, 'domain' => $domain, 'state' => self::NOT_USED, 'text' => self::text(self::NOT_USED)];
+                }
+                $installed = $this->installer->install($record->id);
+                if (array_filter($installed['sites'], static fn (string $why): bool => $why === '') === []) {
+                    $undo();
+
+                    return ['order' => $order, 'domain' => $domain, 'state' => self::NOT_USED, 'text' => self::text(self::NOT_USED)];
+                }
+            } catch (InstallException | PanelException | GatewayException $e) {
+                $undo();
+
+                return ['order' => $order, 'domain' => $domain, 'state' => self::FAILED, 'text' => 'The certificate could not be taken over: ' . $e->getMessage()];
+            }
+        }
+
+        // the key 3.x made for this order is this plugin's own from here on: once a later certificate replaces it,
+        // the regular cleanup removes it, as 3.x would have
+        $keyIds = array_filter([(string)($row['key_id'] ?? ''), (string)($row['pending_key_id'] ?? '')]);
+        $this->store->update(static function (StoreData $data) use ($record, $keyIds): void {
+            $now = $data->get($record->id);
+            if ($now !== null && $now->keyId !== '' && in_array($now->keyId, $keyIds, true)) {
+                $now->ownsKey($now->keyId);
+                $data->put($now);
+            }
+        });
+
+        $this->old->change($order, static function (array $row): array {
+            $row['is_active']             = 0;
+            $row['status']                = 2;
+            $row['reissue_error_message'] = self::MARK . ' on ' . gmdate('Y-m-d');
+            $row['moved_at']              = gmdate('Y-m-d H:i:s');
+            $row['updated_at']            = gmdate('Y-m-d H:i:s');
+
+            return $row;
+        });
+
+        return ['order' => $order, 'domain' => $domain, 'state' => self::MOVED, 'text' => 'Moved.', 'record' => $record->id];
+    }
+
+    /** @param array<string,mixed> $row */
+    public function state(array $row): string
+    {
+        $status = (int)($row['status'] ?? 0);
+        $active = (int)($row['is_active'] ?? 0);
+        if (!empty($row['moved_at']) || str_starts_with((string)($row['reissue_error_message'] ?? ''), self::MARK)) {
+            return self::MOVED;
+        }
+        if ($status === 2) {
+            return self::REPLACED;
+        }
+        if ($status === 1 && $active === 0) {
+            return self::BUSY;
+        }
+        if (self::token($row) === null) {
+            return self::NO_TOKEN;
+        }
+        $domain = self::domain($row);
+        if ($domain === '' || $this->domains->owner($domain) === null) {
+            return self::GONE;
+        }
+
+        return self::MOVABLE;
+    }
+
+    /**
+     * The token of a 3.x row as this plugin takes it, null when the row has none that fits.
+     *
+     * @param array<string,mixed> $row
+     */
+    public static function token(array $row): ?Token
+    {
+        $id   = trim((string)($row['token_id'] ?? ''));
+        $code = trim((string)($row['token_code'] ?? ''));
+        if ($id === '' || $code === '' || preg_match('/^[\x21-\x7e]+$/', $id . $code) !== 1) {
+            return null;
+        }
+        try {
+            $token = Token::parse(rtrim(base64_encode($id . '#!' . $code), '='));
+        } catch (InvalidTokenException $e) {
+            return null;
+        }
+
+        return $token->vendor() === Token::VENDOR_TSS ? $token : null;
+    }
+
+    /** @param array<string,mixed> $row */
+    public static function domain(array $row): string
+    {
+        $name = strtolower(trim((string)($row['domain_name'] ?? '')));
+
+        return preg_match('/^(\*\.)?[a-z0-9.-]{1,253}$/', $name) === 1 ? (string)preg_replace('/^(www\.|\*\.)/', '', $name) : '';
+    }
+
+    public static function text(string $state): string
+    {
+        return match ($state) {
+            self::MOVABLE  => 'Ready to move.',
+            self::MOVED    => 'Moved before.',
+            self::REPLACED => 'Replaced by a newer order in the earlier plugin; nothing to move.',
+            self::BUSY     => 'The earlier plugin is about to install a new certificate for this order. Move it once that is installed.',
+            self::NO_TOKEN => 'The earlier plugin has no usable token for this order. The customer adds the token on the SSL Automation page.',
+            self::GONE     => 'The domain is not part of this account any more; skipped.',
+            self::ENDED    => 'The order was cancelled or has ended; nothing to move.',
+            self::NOT_USED => 'The website uses another certificate now, so this order was not moved.',
+            default        => 'The move did not work out.',
+        };
+    }
+
+    /** @return string[] fingerprints of the order's certificates (the issued one, and any older still in the files) */
+    private function orderCertificates(Token $token): array
+    {
+        $files = (array)($this->client->files($token)['files'] ?? []);
+
+        return array_values(array_filter(array_map(static fn (string $pem): string => CertBundle::fingerprintOf($pem), CertBundle::certificates($files))));
+    }
+
+    /** Does the website use a certificate that is valid now (not expired, not self-signed) */
+    private function servesValidOther(string $domain): bool
+    {
+        $now  = $this->sites->current($domain);
+        $data = $now === null ? false : @openssl_x509_parse((string)$now['certificate']);
+        if (!is_array($data)) {
+            return false;
+        }
+
+        return (int)($data['validTo_time_t'] ?? 0) > time() && (int)($data['validFrom_time_t'] ?? 0) <= time() && ($data['subject'] ?? null) != ($data['issuer'] ?? null);
+    }
+}

@@ -18,6 +18,9 @@ $addUrl = $self . '?page=add';
     <div class="sp-row">
         <a class="sp-btn" href="<?= $e($self . '?page=activity') ?>"><?= $t('Activity') ?></a>
         <a class="sp-btn" href="<?= $e($self . '?page=alerts') ?>"><?= $t('E-mail alerts') ?></a>
+<?php if (!empty($acmeOffered)): ?>
+        <a class="sp-btn" href="<?= $e($self . '?page=acme') ?>"><?= $t('ACME subscription') ?></a>
+<?php endif; ?>
 <?php if ($rows !== []): ?>
         <a class="sp-btn sp-btn--primary" href="<?= $e($addUrl) ?>"><?= $t('+ Add certificate') ?></a>
 <?php endif; ?>

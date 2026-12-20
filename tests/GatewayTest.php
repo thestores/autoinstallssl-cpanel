@@ -165,4 +165,8 @@ return [
         same('The value of the \'orderNumber\' argument is invalid', ErrorText::clean("Vendor returns error:errorMessage=The value of the 'orderNumber' argument is invalid!"));
         same('Unable to download certificates of pending/cancelled orders', ErrorText::clean('Unable to download certificates of pending/cancelled orders.'));
     },
+    'redactor: what the seller charged never reaches a log or a printout (G15)' => static function (): void {
+        $order = ['order' => ['status' => 'active', 'total_amount' => 41.73, 'currency' => 'USD', 'Tax' => 8.76, 'items' => [['san' => ['single' => 2], 'price' => 10]]]];
+        same(['order' => ['status' => 'active', 'currency' => 'USD', 'items' => [['san' => ['single' => 2]]]]], Redactor::data($order));
+    },
 ];

@@ -10,9 +10,10 @@ use SslPlugin\Support\TraceId;
 use SslPlugin\Version;
 
 /**
- * The Gateway API as the plugin uses it: every call is made with the certificate token alone. The token stands in
- * the place of the item ID and no Authorization header is sent (proven on both sellers' sandboxes, 2026-12-05).
- * A hosting server therefore never holds a reseller's API credentials.
+ * The Gateway API as the plugin uses it. GGS calls are made with the certificate token alone: the token stands
+ * in the place of the item ID and no Authorization header is sent (proven 2026-12-05). TSS stopped accepting
+ * a token alone on 2026-12-15: its calls go through the Broker to root, which makes them with the hosting provider's
+ * API credentials after checking the token (Relay). Without a broker (tests) every call goes out directly.
  *
  * Calls return the decoded JSON answer. Failures throw GatewayException, whose message is safe to show to a
  * cPanel user and whose kind says what the caller may do next (see GatewayException::KIND_*).
@@ -33,7 +34,8 @@ final class Client
     public function __construct(
         private readonly HttpTransport $transport,
         private readonly Environment $environment,
-        ?callable $logger = null
+        ?callable $logger = null,
+        private readonly ?Broker $broker = null
     ) {
         $this->logger = $logger;
     }
@@ -117,7 +119,9 @@ final class Client
 
         $started = microtime(true);
         try {
-            $response = $this->transport->send($method, $url, $headers, $payload, $timeout);
+            $response = $this->broker !== null && $token->vendor() === Token::VENDOR_TSS
+                ? $this->broker->send($method, $token, $suffix, $headers, $payload, $timeout)
+                : $this->transport->send($method, $url, $headers, $payload, $timeout);
         } catch (TransportException $e) {
             $kind = $carriesOrder && $e->sent ? GatewayException::KIND_NO_ANSWER : GatewayException::KIND_NETWORK;
             $this->log($method, $token, $suffix, $body, 0, $e->getMessage(), $started);
@@ -153,6 +157,10 @@ final class Client
         $code    = is_array($decoded) && is_scalar($decoded['code'] ?? null) ? (string)$decoded['code'] : '';
         $message = is_array($decoded) && is_scalar($decoded['message'] ?? null) ? (string)$decoded['message'] : '';
         $kind    = ErrorText::kind($response->status, $code);
+        if ($code === 'SETUP' && $this->broker !== null) {
+            // the relay's own answer, before anything was sent: no TSS credentials on this server (yet)
+            throw new GatewayException(Lang::t('Your hosting provider has not finished setting up this kind of certificate on the server yet. It will be tried again automatically.'), GatewayException::KIND_UNAVAILABLE, $response->status, $code, $message);
+        }
         if ($carriesOrder && $response->status >= 500) {
             // a server error after an order request does not say the order was left alone: the Gateway can fail on
             // the seller's answer after the seller carried the request out (TSS reissue, 502 GEX-4, 2026-12-09)

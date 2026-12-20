@@ -13,10 +13,17 @@
  * @var string[] $keyTypes
  * @var string $renewing  main name of the certificate this order renews, '' for a first order
  * @var array<string,int>|null $san  extra names the order includes {single, wildcard}; null = not known
+ * @var array<string,mixed>|null $product  the product's rules where known: wildcard 'no' | 'yes' | 'only' | '',
+ *                                           validation 'DV' | 'OV' | 'EV' | ''
  * @var array<int,array{name:string,text:string}> $warnings  found before sending: the customer confirms or changes the form
  * @var array<int,array{name:string,text:string}> $notes     found before sending, only told
  */
 $val     = static fn (string $key): string => is_string($values[$key] ?? null) ? $values[$key] : '';
+// the product says whether the main name may be a wildcard: 'no' hides the choice, 'only' makes it fixed
+$wildRule = in_array($product['wildcard'] ?? '', ['no', 'yes', 'only'], true) ? (string)$product['wildcard'] : '';
+$wildRule = $wildRule === 'yes' ? '' : $wildRule;
+// OV / EV: the certificate names the organisation, and the certificate authority checks it
+$orgCheck = in_array($product['validation'] ?? '', ['OV', 'EV'], true) ? (string)$product['validation'] : '';
 $chosen  = $val('domain') !== '' ? $val('domain') : ($domains[0]['name'] ?? '');
 $more    = is_array($values['more'] ?? null) ? $values['more'] : [];
 $bad     = static fn (string $key): string => isset($errors[$key]) ? ' sp-input--bad' : '';
@@ -103,7 +110,9 @@ $showPlain = $offerMore || $morePlain !== [] || (isset($errors['more']) && !$off
                 </li>
 <?php endforeach; ?>
             </ul>
-<?php if ($extras !== null && $extras > 0): ?>
+<?php if ($wildRule === 'only'): ?>
+            <p class="sp-help"><?= $th('This certificate is a {wildcard}: it protects every subdomain of the chosen domain (*.domain). A wildcard is always proven with a DNS record.', ['wildcard' => '<strong>' . $t('wildcard') . '</strong>']) ?></p>
+<?php elseif ($extras !== null && $extras > 0): ?>
             <label class="sp-check">
                 <input type="checkbox" name="www" value="1"<?= $wwwOn ? ' checked' : '' ?>>
                 <span><?= $th('Also protect the {www} address of the domain', ['www' => '<strong>www.</strong>']) ?></span>
@@ -144,6 +153,33 @@ $showPlain = $offerMore || $morePlain !== [] || (isset($errors['more']) && !$off
         </div>
     </div>
 
+<?php if ($orgCheck !== ''): ?>
+    <div class="sp-card">
+        <div class="sp-card__head"><h2 class="sp-subtitle"><?= $t('Organisation') ?></h2></div>
+        <div class="sp-card__body">
+            <p class="sp-help sp-help--top"><?= $orgCheck === 'EV' ? $t('This certificate shows your organisation\'s name. The certificate authority checks the organisation in official registers and calls its phone number before issuing, which usually takes a few days. Enter the details exactly as registered.') : $t('This certificate shows your organisation\'s name. The certificate authority checks the organisation in official registers and may call its phone number before issuing, which usually takes one to three days. Enter the details exactly as registered.') ?></p>
+            <div class="sp-fields">
+<?php foreach ([
+    ['org_name', $tr('Legal name of the organisation'), 64, 'organization', true],
+    ['org_address', $tr('Street address'), 100, 'address-line1', true],
+    ['org_address2', $tr('Address line 2 (optional)'), 100, 'address-line2', false],
+    ['org_city', $tr('City'), 100, 'address-level2', true],
+    ['org_region', $tr('State, province or region'), 100, 'address-level1', true],
+    ['org_postal', $tr('Postal code'), 20, 'postal-code', true],
+    ['org_country', $tr('Country code (two letters, for example DE)'), 2, 'country', true],
+    ['org_phone', $tr('Organisation phone (optional: the contact\'s phone is used)'), 20, 'tel', false],
+] as [$field, $label, $max, $auto, $required]): ?>
+                <div>
+                    <label class="sp-label" for="sp-<?= $e($field) ?>"><?= $e($label) ?></label>
+                    <input class="sp-input<?= $bad($field) ?>" id="sp-<?= $e($field) ?>" name="<?= $e($field) ?>" type="<?= $field === 'org_phone' ? 'tel' : 'text' ?>" maxlength="<?= (int)$max ?>" autocomplete="<?= $e($auto) ?>"<?= $required ? ' required' : '' ?><?= $field === 'org_country' ? ' pattern="[A-Za-z]{2}"' : '' ?> value="<?= $e($val($field)) ?>">
+                    <?= $problem($field) ?>
+                </div>
+<?php endforeach; ?>
+            </div>
+        </div>
+    </div>
+<?php endif; ?>
+
     <div class="sp-card">
         <div class="sp-card__head"><h2 class="sp-subtitle"><?= $t('How to prove you own the domain') ?></h2></div>
         <div class="sp-card__body">
@@ -176,8 +212,9 @@ $showPlain = $offerMore || $morePlain !== [] || (isset($errors['more']) && !$off
     </div>
 
     <details class="sp-card sp-more"<?= ($more !== [] || $val('wildcard') === '1' || isset($errors['more']) || $tooMany || isset($errors['key_type']) || ($val('key_type') !== '' && $val('key_type') !== 'rsa-2048')) ? ' open' : '' ?>>
-        <summary class="sp-card__head"><h2 class="sp-subtitle"><?= $t('More options') ?></h2><span class="sp-muted sp-small"><?= $offerMore || $offerWild ? $t('Wildcard, extra names, key type') : $t('Wildcard, key type') ?></span></summary>
+        <summary class="sp-card__head"><h2 class="sp-subtitle"><?= $t('More options') ?></h2><span class="sp-muted sp-small"><?= $wildRule !== '' ? ($offerMore || $offerWild ? $t('Extra names, key type') : $t('Key type')) : ($offerMore || $offerWild ? $t('Wildcard, extra names, key type') : $t('Wildcard, key type')) ?></span></summary>
         <div class="sp-card__body sp-stack">
+<?php if ($wildRule === ''): ?>
             <div>
                 <label class="sp-check">
                     <input type="checkbox" name="wildcard" value="1"<?= $val('wildcard') === '1' ? ' checked' : '' ?>>
@@ -185,6 +222,7 @@ $showPlain = $offerMore || $morePlain !== [] || (isset($errors['more']) && !$off
                 </label>
                 <p class="sp-help"><?= $t('Only for wildcard products. A wildcard is always proven with a DNS record.') ?></p>
             </div>
+<?php endif; ?>
 <?php if ($showPlain): ?>
             <div>
                 <p class="sp-label"><?= $extras !== null && $extras > 0 ? $t('Extra names (up to {n})', ['n' => $extras]) : $t('Extra names') ?></p>

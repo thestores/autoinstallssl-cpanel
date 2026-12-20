@@ -60,6 +60,7 @@ final class AccountJob
         private readonly Reissuer $reissuer,
         private readonly ?\SslPlugin\Alert\Alerts $alerts = null,
         private readonly ?\SslPlugin\Panel\Domains $domains = null,
+        private readonly ?\SslPlugin\Acme\AcmeIssuer $acme = null,
     ) {
     }
 
@@ -73,7 +74,8 @@ final class AccountJob
     {
         $data    = $this->store->read();
         $records = $data->all();
-        if ($records === []) {
+        $acmeOn  = $this->acme !== null && $this->acme->connected();
+        if ($records === [] && !$acmeOn) {
             return ['ran' => false, 'certificates' => []];
         }
         if ($this->store->isFromAnotherServer($data)) {
@@ -81,6 +83,9 @@ final class AccountJob
             $this->tell();
 
             return ['ran' => false, 'certificates' => $this->summary('Moved from another server: waiting for the account owner to confirm it in ' . PanelName::get() . '.')];
+        }
+        if ($records === []) {
+            $this->store->prepare(); // only the ACME subscription: the folder may not be there yet
         }
         $lock = @fopen($this->store->directory() . '/job.lock', 'c');
         if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
@@ -93,8 +98,17 @@ final class AccountJob
             foreach ($records as $record) {
                 $this->step($record->id);
             }
-            $this->cleanKeys();
-            $this->tell();
+            if ($records !== []) {
+                $this->cleanKeys();
+                $this->tell();
+            }
+            if ($acmeOn) {
+                try {
+                    $this->acme->run(self::takenWebsites($this->store->read(), $this->domains));
+                } catch (\SslPlugin\Acme\AcmeException $e) {
+                    // the subscription's own state is unreadable: shown on its page, the certificates above are not held up
+                }
+            }
         } finally {
             flock($lock, LOCK_UN);
             fclose($lock);
@@ -253,12 +267,51 @@ final class AccountJob
     }
 
     /**
+     * Websites a certificate order of the plugin looks after: the account's own ACME subscription leaves them alone.
+     *
+     * @return string[]
+     */
+    public static function takenWebsites(StoreData $data, ?\SslPlugin\Panel\Domains $domains): array
+    {
+        $taken = [];
+        foreach ($data->all() as $record) {
+            if (Renewal::retired($record) || ($record->stage === 'ended' && $record->installed === null)) {
+                continue;
+            }
+            foreach (array_merge($record->names, array_map('strval', (array)($record->installed['sites'] ?? []))) as $name) {
+                $owner   = $domains?->owner((string)$name);
+                $taken[] = $owner !== null ? (string)$owner['name'] : strtolower((string)$name);
+            }
+        }
+
+        return array_values(array_unique($taken));
+    }
+
+    /**
      * @param string $paused when set, why the whole account is waiting; shown instead of each certificate's own state
      * @return array<int,array<string,mixed>>
      */
     private function summary(string $paused = ''): array
     {
         $rows = [];
+        if ($paused === '' && $this->acme !== null && $this->acme->connected()) {
+            foreach ($this->acme->websites() as $site) {
+                if (!$site['on'] || ($site['not_after'] === 0 && $site['problem'] === '')) {
+                    continue;
+                }
+                $rows[] = [
+                    'name'       => $site['website'],
+                    'names'      => count($site['issued_names']),
+                    'stage'      => $site['not_after'] > 0 ? 'issued' : 'pending',
+                    'installed'  => $site['not_after'] > 0,
+                    'not_after'  => $site['not_after'],
+                    'order_ends' => 0,
+                    'sites'      => [$site['website']],
+                    'problem'    => $site['problem'] !== '' ? 'ACME: ' . $site['problem'] : '',
+                    'checked_at' => 0,
+                ];
+            }
+        }
         foreach ($this->store->read()->all() as $record) {
             if (Renewal::retired($record)) {
                 continue; // its successor is on the list

@@ -9,7 +9,7 @@ declare(strict_types=1);
  */
 
 require_once '/usr/local/cpanel/php/WHM.php';
-require '/usr/local/cpanel/3rdparty/sslplugin/src/Autoload.php';
+require '/usr/local/cpanel/3rdparty/sslautomation/src/Autoload.php';
 
 use SslPlugin\Branding\Logo;
 use SslPlugin\Config;
@@ -22,7 +22,7 @@ if (getenv('REMOTE_USER') !== 'root') {
     exit('Only the root user can open this page.');
 }
 
-const SP_CORE = '/usr/local/cpanel/3rdparty/sslplugin';
+const SP_CORE = '/usr/local/cpanel/3rdparty/sslautomation';
 
 $guard = FormGuard::fromEnvironment();
 $view  = new View(SP_CORE . '/templates', ['self' => WhmApp::SELF, 'guard' => $guard]);
@@ -48,6 +48,17 @@ $update = static function (string $do): bool {
     return true;
 };
 
+// moving orders over from AutoInstall SSL 3.x runs detached as well; its own lock keeps two moves apart
+$migrate = static function (string $do): bool {
+    $program = SP_CORE . '/bin/migrate.php';
+    if (!is_file($program) || !in_array($do, ['look', 'run'], true)) {
+        return false;
+    }
+    exec('nohup /usr/local/cpanel/3rdparty/bin/php ' . escapeshellarg($program) . ' ' . escapeshellarg($do) . ' >/dev/null 2>&1 &');
+
+    return true;
+};
+
 // an uploaded logo is read here, where PHP knows it really is an upload; the app only ever sees its content
 $uploads = [];
 $file    = $_FILES['logo'] ?? null;
@@ -66,7 +77,7 @@ if (is_array($file) && is_int($file['error'] ?? null)) {
 }
 
 try {
-    $app  = new WhmApp($guard, $view, $start, startUpdate: $update);
+    $app  = new WhmApp($guard, $view, $start, startUpdate: $update, startMigration: $migrate);
     $file = $app->download((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'), $_GET);
     if ($file !== null) {
         header('Content-Type: ' . $file['type']);
@@ -79,7 +90,7 @@ try {
     }
     $content = $app->handle((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'), $_GET, $_POST, $uploads);
 } catch (Throwable $e) {
-    error_log('sslplugin: ' . get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+    error_log('sslautomation: ' . get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
     $content = $view->render('cpanel/problem', ['title' => 'Something went wrong', 'text' => 'The page could not be shown.', 'code' => 'WHM-PAGE']);
 }
 

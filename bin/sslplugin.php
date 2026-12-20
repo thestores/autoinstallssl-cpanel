@@ -20,6 +20,8 @@ ini_set('serialize_precision', '-1'); // amounts print as 41.73, not 41.72999999
  *   sslplugin.php reissue:run ID                replace a certificate now: new key, new request (the old one stays installed meanwhile)
  *   sslplugin.php job:run [--sites]             the unattended run for this account (started by the server's scheduler);
  *                                               --sites: also check that the websites of the certificates still exist
+ *   sslplugin.php migrate:look                  the orders of AutoInstall SSL 3.x in this account and whether each can move
+ *   sslplugin.php migrate:run [ORDER]           move them (or one) over to this plugin (started by bin/migrate.php)
  *
  * SSLPLUGIN_ENV=sandbox switches TheSSLStore tokens to the sandbox Gateway.
  */
@@ -61,6 +63,8 @@ if (PHP_SAPI !== 'cli') {
 require dirname(__DIR__) . '/src/Autoload.php';
 
 $command     = $argv[1] ?? 'help';
+// TSS calls go to root through cPanel (CP-40); the uapi command waits longer than the longest Gateway write
+$broker      = static fn (): \SslPlugin\Gateway\Broker => \SslPlugin\Gateway\RelayBroker::forProcess(new UapiCli('/usr/local/cpanel/bin/uapi', 290));
 $environment = static fn (): Environment => new Environment(getenv('SSLPLUGIN_ENV') === 'sandbox' ? Environment::SANDBOX : Environment::PRODUCTION);
 $store       = static function (): AccountStore {
     // the real home of the running user, not $HOME, which sudo and cron may leave pointing elsewhere
@@ -85,12 +89,12 @@ try {
 
         case 'gateway:details':
             $token  = Token::parse((string)stream_get_contents(STDIN));
-            $client = new Client(new CurlTransport(), new Environment(getenv('SSLPLUGIN_ENV') === 'sandbox' ? Environment::SANDBOX : Environment::PRODUCTION));
+            $client = new Client(new CurlTransport(), new Environment(getenv('SSLPLUGIN_ENV') === 'sandbox' ? Environment::SANDBOX : Environment::PRODUCTION), null, $broker());
             echo json_encode(Redactor::data($client->details($token)), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";
             exit(0);
 
         case 'token:redeem':
-            $result = (new Redeemer(new Client(new CurlTransport(), $environment(), (new ActivityLog($store()->directory()))->gateway(...)), $environment(), $store()))->redeem((string)stream_get_contents(STDIN));
+            $result = (new Redeemer(new Client(new CurlTransport(), $environment(), (new ActivityLog($store()->directory()))->gateway(...), $broker()), $environment(), $store()))->redeem((string)stream_get_contents(STDIN));
             $print(['added' => $result['added'], 'certificate' => $result['record']->toArray()]);
             exit(0);
 
@@ -153,7 +157,7 @@ try {
             // sandbox or production comes from the server's settings, as on the pages
             $mode   = getenv('SSLPLUGIN_ENV') === 'sandbox' ? new Environment(Environment::SANDBOX) : Config::load()->environment();
             $log    = new ActivityLog($store()->directory());
-            $client = new Client(new CurlTransport(), $mode, $log->gateway(...));
+            $client = new Client(new CurlTransport(), $mode, $log->gateway(...), $broker());
             $uapi   = new UapiCli();
             // alert e-mails and saved messages in the account's language, as on its pages
             \SslPlugin\I18n\Lang::fromAccount($uapi);
@@ -170,10 +174,36 @@ try {
                 new Reissuer($client, $files, $keys),
                 new \SslPlugin\Alert\Alerts($files, new \SslPlugin\Alert\SendmailMailer(Config::load()->brandName()), static fn (): string => $sites->contactEmail(), Config::load()),
                 $sites,
+                new \SslPlugin\Acme\AcmeIssuer($files->directory(), new CurlTransport(), $sites, new SiteCertificates($uapi), new ProofFile(dirname($files->directory()), ProofFile::ACME_FOLDER)),
             );
             $report        = $job->run(in_array('--sites', $argv, true));
             $report['log'] = $log->recent(100, time() - 7 * 86400); // the scheduler keeps a copy for the WHM log page
             echo json_encode($report, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), "\n";
+            exit(0);
+
+        case 'migrate:look':
+        case 'migrate:run':
+            if (posix_geteuid() === 0) {
+                fwrite(STDERR, "Account work never runs as root.\n");
+                exit(2);
+            }
+            $mode   = getenv('SSLPLUGIN_ENV') === 'sandbox' ? new Environment(Environment::SANDBOX) : Config::load()->environment();
+            $files  = $store();
+            $client = new Client(new CurlTransport(), $mode, (new ActivityLog($files->directory()))->gateway(...), $broker());
+            $uapi   = new UapiCli();
+            $sites  = new AccountDomains($uapi);
+            $keys   = new KeyService($uapi, Config::load()->brandName() !== '' ? Config::load()->brandName() : 'SSL plugin');
+            $mover  = new \SslPlugin\Migration\Mover(
+                new \SslPlugin\Migration\OldStore(dirname($files->directory())),
+                $files,
+                $client,
+                new Redeemer($client, $mode, $files),
+                new Installer($client, $files, $keys, $sites, new SiteCertificates($uapi)),
+                $sites,
+                new SiteCertificates($uapi),
+            );
+            $rows = $command === 'migrate:look' ? $mover->look() : (isset($argv[2]) ? [$mover->move((string)$argv[2])] : $mover->moveAll());
+            echo json_encode(['rows' => $rows], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), "\n";
             exit(0);
 
         case 'reissue:run':
@@ -183,12 +213,12 @@ try {
             }
             $mode   = getenv('SSLPLUGIN_ENV') === 'sandbox' ? new Environment(Environment::SANDBOX) : Config::load()->environment();
             $files  = $store();
-            $record = (new Reissuer(new Client(new CurlTransport(), $mode, (new ActivityLog($files->directory()))->gateway(...)), $files, new KeyService(new UapiCli(), Config::load()->brandName() !== '' ? Config::load()->brandName() : 'SSL plugin')))->reissue((string)($argv[2] ?? ''));
+            $record = (new Reissuer(new Client(new CurlTransport(), $mode, (new ActivityLog($files->directory()))->gateway(...), $broker()), $files, new KeyService(new UapiCli(), Config::load()->brandName() !== '' ? Config::load()->brandName() : 'SSL plugin')))->reissue((string)($argv[2] ?? ''));
             $print(['stage' => $record->stage, 'vendor_status' => $record->vendorStatus, 'key_id' => $record->keyId, 'installed_key_id' => (string)($record->installed['key_id'] ?? '')]);
             exit(0);
 
         default:
-            fwrite(STDERR, "Commands: version, token:info, gateway:details, token:redeem (token on standard input), store:list, store:remove, key:new, key:cleanup, reissue:run, job:run\n");
+            fwrite(STDERR, "Commands: version, token:info, gateway:details, token:redeem (token on standard input), store:list, store:remove, key:new, key:cleanup, reissue:run, job:run, migrate:look, migrate:run\n");
             exit($command === 'help' ? 0 : 2);
     }
 } catch (InvalidTokenException $e) {

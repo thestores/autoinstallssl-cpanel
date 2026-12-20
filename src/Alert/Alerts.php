@@ -83,7 +83,7 @@ final class Alerts
         }
         $sent = [];
         foreach (array_slice($due, 0, self::MAX_PER_RUN) as [$id, $key, $message]) {
-            if ($this->mailer->send($to, $this->subject($message['subject']), $this->body($message), $cc)) {
+            if ($this->deliver($to, $message, $cc)) {
                 $sent[] = [$id, $key];
             }
         }
@@ -272,22 +272,46 @@ final class Alerts
         return ($brand !== '' ? '[' . $brand . '] ' : '') . $subject;
     }
 
-    /** @param array{subject:string,lines:string[]} $message */
-    private function body(array $message): string
+    /**
+     * The designed mail when the panel's mailer can send one, with the same sentences as plain text beside it.
+     *
+     * @param array{subject:string,lines:string[]} $message
+     * @param string[] $cc
+     */
+    private function deliver(string $to, array $message, array $cc): bool
     {
-        $lines = [];
+        [$paragraphs, $footer] = $this->paragraphs($message);
+        $subject               = $this->subject($message['subject']);
+        $text                  = implode("\n\n", array_map(static fn (string $p): string => wordwrap($p, 76, "\n", false), [...$paragraphs, $footer]));
+        if (!$this->mailer instanceof HtmlMailer) {
+            return $this->mailer->send($to, $subject, $text, $cc);
+        }
+        $logo = $this->config->logoImage();
+        $html = HtmlBody::render($message['subject'], $paragraphs, $footer, $this->config->brandName(), $this->config->accentColour(), $logo !== null,
+            [$this->config->renewalUrl(), $this->config->supportUrl()]);
+
+        return $this->mailer->sendHtml($to, $subject, $text, $html, $cc, $logo !== null ? [HtmlBody::LOGO_ID => $logo] : []);
+    }
+
+    /**
+     * @param  array{subject:string,lines:string[]} $message
+     * @return array{0:string[],1:string}           the message's paragraphs, and the closing note
+     */
+    private function paragraphs(array $message): array
+    {
+        $paragraphs = [];
         foreach ($message['lines'] as $line) {
             if ($line === '{renewal}') {
                 $line = $this->config->renewalUrl() !== '' ? Lang::t('Renew here: {url}', ['url' => $this->config->renewalUrl()]) : '';
             }
             if ($line !== '') {
-                $lines[] = wordwrap($line, 76, "\n", false);
+                $paragraphs[] = $line;
             }
         }
-        $lines[] = wordwrap(Lang::t('To see the details, log in to {panel} and open "SSL Certificates".', ['panel' => \SslPlugin\Panel\PanelName::get()]) . ($this->config->supportUrl() !== '' ? ' ' . Lang::t('Need help? {url}', ['url' => $this->config->supportUrl()]) : ''), 76, "\n", false);
-        $brand   = $this->config->brandName();
-        $lines[] = wordwrap($brand !== '' ? Lang::t('This message was sent automatically by {brand} because a certificate of your hosting account needs your attention.', ['brand' => $brand]) : Lang::t('This message was sent automatically because a certificate of your hosting account needs your attention.'), 76, "\n", false);
+        $paragraphs[] = Lang::t('To see the details, log in to {panel} and open "SSL Certificates".', ['panel' => \SslPlugin\Panel\PanelName::get()]) . ($this->config->supportUrl() !== '' ? ' ' . Lang::t('Need help? {url}', ['url' => $this->config->supportUrl()]) : '');
+        $brand  = $this->config->brandName();
+        $footer = $brand !== '' ? Lang::t('This message was sent automatically by {brand} because a certificate of your hosting account needs your attention.', ['brand' => $brand]) : Lang::t('This message was sent automatically because a certificate of your hosting account needs your attention.');
 
-        return implode("\n\n", $lines);
+        return [$paragraphs, $footer];
     }
 }

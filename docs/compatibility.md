@@ -8,8 +8,11 @@ certificates; no production server has run it yet.
 | | Status |
 | --- | --- |
 | cPanel & WHM 138, AlmaLinux 9, cPanel's PHP 8.4 | Tried |
-| Older cPanel & WHM versions | Not tried |
-| CloudLinux, other operating systems cPanel supports | Not tried |
+| cPanel & WHM 134 LTS, the lowest version supported | Tried (2026-12-19): signed package installs (11.134.0.94, AlmaLinux 9); on a licensed 11.134.0.95 (Ubuntu 22.04) the customer pages in Jupiter (134 has no Meridian), the WHM page, the background job and a certificate ordered, proven by file, issued and installed. Plugin PHP 8.4.29 as on 138 |
+| cPanel & WHM older than 134 | Not supported: those servers keep AutoInstall SSL 3.x |
+| CloudLinux OS 9 with CageFS on for the accounts | Tried (2026-12-19, cPanel 138): pages in Jupiter and Meridian, the background job, a certificate ordered, proven by file, issued and installed. The pages and the job run outside the account's cage, so nothing has to be added to CageFS |
+| Ubuntu 22.04 (cPanel 134 LTS) | Tried (2026-12-19): install script, pages, WHM page, job, AutoSSL provider listed, alert mail through the server's mail program, a certificate issued and installed |
+| Ubuntu 24.04 | Not tried |
 | Jupiter theme | Tried |
 | Meridian theme | Tried: icon and pages work, in a page of their own with Meridian's fonts and a way back to cPanel. cPanel 138 gives third-party pages no Meridian frame (its extensions are cards only) |
 | Apache | Tried |
@@ -24,7 +27,7 @@ certificates; no production server has run it yet.
 | Wildcard (DNS proof, installed on subdomains one level below) | Built and unit-tested, not tried end to end |
 | RSA 2048 key | Tried |
 | RSA 4096 and ECDSA keys | Offered on the form, not tried end to end |
-| Organisation and extended validation (OV / EV) | Not built |
+| Organisation and extended validation (OV / EV) | Organisation details on the form, order placed with a test token of one seller (the other seller's tokens do not say the validation type) |
 | Tokens of both sellers | Tried with test tokens of both |
 
 ## Proving the domain
@@ -32,7 +35,7 @@ certificates; no production server has run it yet.
 | | Status |
 | --- | --- |
 | File | Tried |
-| DNS record, DNS on this server | Tried |
+| DNS record, DNS on this server | Tried; also live end to end 2026-12-19 (Sectigo CNAME into the local zone, served by PowerDNS, certificate issued about 7 minutes after the order, record removed after) |
 | DNS record, DNS elsewhere (record shown to the customer) | Tried |
 | Changing the way for a waiting name | Tried |
 | Approval e-mail as fallback for a DNS record, sending it again | Tried |
@@ -43,12 +46,14 @@ certificates; no production server has run it yet.
 | | Status |
 | --- | --- |
 | Order, issue, install | Tried |
-| Replace now, with and without changed names | Tried with one seller; the other waits for a fix in the certificate service |
+| Replace now, with and without changed names | Tried with both sellers (adding a name to an order with free name slots: 2026-12-19) |
 | Automatic replacement before the end | Tried with shortened dates |
 | Renewal with a new token | Tried |
 | A certificate replaced somewhere else (take over, leave to the other system) | Tried |
 | Server move | Built and unit-tested, not tried end to end |
 | AutoSSL next to the plugin, names given back to AutoSSL | Tried |
+| Own ACME client per account (customer's subscription, http-01): DigiCert ACME via RapidSSL Plan & Automate, Sectigo ACME | Tried (cPanel 138) |
+| AutoSSL provider "SSL Automation (ACME)": Sectigo ACME, RapidSSL Plan & Automate on ACME (DigiCert) | Tried (cPanel 138) |
 | Subdomain removed, account renamed or removed, backup restored on the same server (hooks) | Tried |
 | Account transferred from another server | Not tried |
 | Downloads (certificate, intermediates, key, PFX), also of an issued certificate not installed here | Tried |
@@ -59,6 +64,7 @@ certificates; no production server has run it yet.
 
 - A published signed release (the update itself is built; the first release waits for its signature).
 - The Meridian frame around the page, once cPanel offers one to plugins (used automatically then).
-- Migration from AutoInstall SSL 3.x.
+- Moving from AutoInstall SSL 3.x with an order placed by 3.x itself (tried with a 3.x order list made from a real
+  issued order).
 - A reseller's overview of their accounts.
-- Languages other than English.
+- Languages other than English and French.

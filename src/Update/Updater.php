@@ -22,9 +22,9 @@ use SslPlugin\Version;
 final class Updater
 {
     public const SOURCE  = 'https://ggssl.com/cdn/releases/cpanel-unified/';
-    public const CORE    = '/usr/local/cpanel/3rdparty/sslplugin';
-    public const WORK    = '/usr/local/cpanel/3rdparty/sslplugin-update';
-    public const STATE   = '/var/cpanel/sslplugin/update.json';
+    public const CORE    = '/usr/local/cpanel/3rdparty/sslautomation';
+    public const WORK    = '/usr/local/cpanel/3rdparty/sslautomation-update';
+    public const STATE   = '/var/cpanel/sslautomation/update.json';
     private const PHP    = '/usr/local/cpanel/3rdparty/bin/php';
 
     /**

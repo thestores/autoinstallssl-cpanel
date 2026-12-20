@@ -159,6 +159,66 @@ return [
         });
         check($prover->prove($id, $order([$file]), true)['asked'], 'an hour later the button asks again');
     },
+    'prover: a check refused because the names are proven already ends the asking (Sectigo OV / EV)' => static function () use ($home, $uapi, $make, $order, $file): void {
+        $dir       = $home();
+        $transport = new FakeTransport([new HttpResponse(400, '{"message":"Vendor returns error:errorMessage=Domain has already been validated!"}'), new HttpResponse(204, '')]);
+        [$prover, $store, $id] = $make($dir, $uapi($dir), $transport);
+        $prover->prove($id, $order([$file]));
+        $store->update(static function (StoreData $d) use ($id): void {
+            $r = $d->get($id);
+            $r->proofs['example.tld']['placed_at'] = time() - 3600;
+            $r->waits['example.tld']['since']      = time() - 3600;
+            $d->put($r);
+        });
+        $result = $prover->prove($id, $order([$file]), true, true);
+        same(1, count($transport->sent), 'asked once');
+        same('proven', $result['names'][0]['state']);
+        check($result['names'][0]['proven'] === true && $result['note'] === '', 'shown as proven, no error for the job');
+        check(isset($store->read()->get($id)->confirmed['example.tld']), 'remembered');
+        $store->update(static function (StoreData $d) use ($id): void {
+            $r = $d->get($id);
+            $r->recheckedAt = time() - Prover::RECHECK_EVERY - 1;
+            $d->put($r);
+        });
+        $later = $prover->prove($id, $order([$file]), true, true);
+        same(1, count($transport->sent), 'an hour later nothing is asked again');
+        same('proven', $later['names'][0]['state']);
+        $button = $prover->prove($id, $order([$file]), true);
+        same(1, count($transport->sent), 'nor by the button');
+    },
+    'prover: a name asked as DNS record and shown with a file is changed back, once' => static function () use ($home, $uapi, $make, $order, $file, $dns): void {
+        $dir       = $home();
+        $asDns     = ['items' => [['type' => 'certificate', 'product_id' => 'p', 'vendor' => ['status' => 'awaiting validation (full)'], 'domains' => [$dns]]], 'order' => ['id' => 7, 'status' => 'pending']];
+        $transport = new FakeTransport([new HttpResponse(200, '{}'), new HttpResponse(200, (string)json_encode($asDns))]);
+        [$prover, $store, $id] = $make($dir, $uapi($dir), $transport);
+        $store->update(static function (StoreData $d) use ($id): void {
+            Prover::wantDns($d->get($id), ['example.tld', '*.example.tld']);
+        });
+        same(['example.tld'], array_keys($store->read()->get($id)->waits), 'a wildcard needs no note');
+
+        $result = $prover->prove($id, $order([$file]));
+        same(['PATCH', 'GET'], array_column($transport->sent, 'method'));
+        same(['domain' => ['name' => 'example.tld', 'validation_method' => 'dns']], json_decode((string)$transport->sent[0]['body'], true));
+        same('dns', $result['names'][0]['method']);
+        same('placed', $result['names'][0]['state'], 'the record is added');
+        check(!is_file($dir . '/public_html/.well-known/pki-validation/ABC123.txt'), 'no file was placed for it');
+        check(!isset($store->read()->get($id)->waits['example.tld']['want']), 'the note is used up');
+
+        // shown with a file again (the customer chose it, or the seller insists): left alone
+        $prover->prove($id, $order([$file]));
+        same(2, count($transport->sent), 'no second change');
+
+        // the customer chose a way before the name was ever seen with a file: the note goes
+        $dir2 = $home();
+        $t2   = new FakeTransport(new HttpResponse(204, ''));
+        [$p2, $s2, $id2] = $make($dir2, $uapi($dir2), $t2);
+        $s2->update(static function (StoreData $d) use ($id2): void {
+            Prover::wantDns($d->get($id2), ['example.tld']);
+        });
+        $p2->chosen($id2, 'example.tld');
+        $p2->prove($id2, $order([$file]));
+        same([], $t2->sent);
+    },
     'prover: the background job asks only once the proof has been in place for a while' => static function () use ($home, $uapi, $make, $order, $file): void {
         $dir       = $home();
         $transport = new FakeTransport(new HttpResponse(204, ''));

@@ -11,7 +11,7 @@ namespace SslPlugin\Worker;
  */
 final class Index
 {
-    public const FILE = '/var/cpanel/sslplugin/index.json';
+    public const FILE = '/var/cpanel/sslautomation/index.json';
 
     private const STAGES   = ['new', 'pending', 'issued', 'ended', 'unknown'];
     private const MAX_ROWS = 200;

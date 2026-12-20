@@ -11,6 +11,11 @@ namespace SslPlugin\Support;
 final class Redactor
 {
     private const SECRET_KEYS = ['token', 'private_key', 'key', 'password', 'pfx_password', 'authorization'];
+    /**
+     * what the seller charged the hosting provider (tracker G15): left out of every log and printout, so it can never
+     * reach a file or a screen of the account
+     */
+    private const PRICE_KEYS = ['total_amount', 'amount', 'tax', 'tax_amount', 'price', 'prices', 'cost', 'subtotal'];
 
     /** "Q0Q3…gzZA": enough to recognise a token in a log, useless to an attacker */
     public static function maskToken(string $token): string
@@ -30,13 +35,17 @@ final class Redactor
         return (string)preg_replace('/-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----/s', '[private key removed]', $text);
     }
 
-    /** Masks secret fields of a request or answer body, at any depth */
+    /** Masks secret fields and leaves out prices of a request or answer body, at any depth */
     public static function data(mixed $data): mixed
     {
         if (!is_array($data)) {
             return is_string($data) ? self::text($data) : $data;
         }
         foreach ($data as $key => $value) {
+            if (is_string($key) && in_array(strtolower($key), self::PRICE_KEYS, true)) {
+                unset($data[$key]);
+                continue;
+            }
             if (is_string($key) && in_array(strtolower($key), self::SECRET_KEYS, true) && is_scalar($value)) {
                 $data[$key] = self::maskToken((string)$value);
                 continue;

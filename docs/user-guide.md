@@ -12,7 +12,9 @@ You need a **certificate token** from your hosting provider. The token says whic
    want: the `www.` address, other domains and subdomains of your account. If your order includes wildcard
    names, *More options* also lists `*.` names (for example `*.example.com`, every subdomain of example.com);
    they are always proven with a DNS record.
-4. Fill in the contact and send the form.
+4. Fill in the contact and send the form. An organisation-validated certificate (OV or EV) also asks for your
+   organisation's legal name and address, exactly as registered; the certificate authority checks them in official
+   registers and may phone the organisation, which usually takes one to three days (a few more for EV).
 
 That is all. The private key is created in your cPanel account, the order is placed, the domain is proven and
 the certificate is installed, usually within a few minutes. You can close the page; the work goes on without you.
@@ -85,6 +87,29 @@ or the order behind a certificate ends soon. They go to the contact address of y
 
 Under **E-mail alerts** on the certificates page you can send them to another address, or switch them off for
 your account. What needs you is still shown at the top of the certificates page.
+
+## Your own ACME subscription
+
+If you bought a certificate subscription that works with ACME (for example Sectigo ACME, or RapidSSL / GeoTrust
+Plan & Automate switched to ACME), your websites can get their certificates from it:
+
+1. On your certificate seller's page for the subscription, copy the **ACME server address**, the **EAB key ID**
+   and the **EAB HMAC key**.
+2. Open *Certificates → ACME subscription*, paste the three values and choose *Save and connect*.
+3. The certificate authority may ask you to accept its terms (DigiCert: Master Services Agreement; Sectigo:
+   Certificate Subscriber Agreement). Tick the box, enter the HMAC key again and save.
+
+Within a few minutes each website gets a certificate for its domain and `www`, proven with a file on the
+website; it is renewed 30 days before it ends. The page shows per website what was issued and which names were
+left out:
+
+- **not on the subscription**: add the name to the subscription with your seller; it is included within the hour.
+- **proof failed**: the certificate authority could not read the proof file (does the name point to this
+  server?); tried again the next day.
+
+*Leave out* keeps a website out of the subscription. A website with a certificate order of its own (added with a
+token) is left to that order. *Remove the subscription* stops new certificates; the installed ones stay until
+they end. The HMAC key is kept in your account's private plugin folder and never shown again.
 
 ## Good to know
 

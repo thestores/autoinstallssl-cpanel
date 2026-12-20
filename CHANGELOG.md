@@ -1,6 +1,78 @@
 # Changelog
 
-Short public list. All versions so far are development versions; there is no release package yet.
+Short public list. 0.41.0 is the first signed release package (self-update); earlier versions were development
+versions installed with `packaging/install.sh`.
+
+## 0.43.0 – not released yet
+- New: *WHM → SSL Automation → Move from 3.x* moves the orders of AutoInstall SSL 3.x over with the tokens it saved:
+  no customer is asked for anything, nothing is reissued and every website keeps its certificate; the old plugin
+  then leaves the order alone. Its reseller API credentials can be taken over too.
+- Logs and printouts never carry what the seller charged for an order (total, tax, prices), whatever the
+  Gateway's answer holds.
+- OV / EV: while the order waits, the certificate page says whether the organisation is confirmed yet (TheSSLStore
+  orders, from the order answer through the server's relay).
+- An extra name the customer wanted proven by DNS record, which the order later shows with a file, is changed back
+  to DNS once.
+- A certificate that a newer order replaced no longer shows "Installed on".
+
+## 0.42.0 – 2026-12-19
+- New: alert e-mails are HTML mails with the hosting provider's logo and accent colour (WHM → Branding), with the
+  same text as plain text beside them for mail programs that show no HTML. A WebP logo is left out of the mail.
+- Tried: CloudLinux OS 9 with CageFS on for the accounts; nothing has to be added to CageFS.
+
+## 0.41.0 – 2026-12-19
+- New: a cPanel account can connect its own ACME subscription (*Certificates → ACME subscription*): paste the
+  ACME server address, EAB key ID and HMAC key from the seller's subscription page, accept the certificate
+  authority's terms when it asks. The plugin's own ACME client then issues a certificate for each website (domain
+  and www, proven by file), installs it and renews it 30 days before it ends. Names not on the subscription are left
+  out and asked again hourly; a name whose proof fails is tried again the next day. Websites with a token order of
+  their own are left to that order.
+
+## 0.40.0 – 2026-12-18
+- New: cPanel's AutoSSL can get its certificates from an ACME subscription (Sectigo ACME certificate-as-a-service,
+  RapidSSL / GeoTrust Plan & Automate on ACME) in place of Let's Encrypt. Enter the subscription's ACME server and
+  EAB keys in *Settings → ACME subscription for AutoSSL*, then choose **SSL Automation (ACME)** in *Manage AutoSSL*.
+  Names that are not on the subscription are left out of the order (and logged) instead of failing it.
+
+## 0.39.0 – 2026-12-18
+- The plugin's ID is now `sslautomation` (decided name): program in `/usr/local/cpanel/3rdparty/sslautomation/`,
+  settings in `/var/cpanel/sslautomation/`, cron `/etc/cron.d/sslautomation`, cPanel pages and Feature Manager
+  feature `sslautomation`, WHM *Plugins > SSL Automation*, UAPI module and root service `SslAutomation`, package
+  `sslautomation-cpanel-X.Y.Z.zip`. Installing over a version with the old ID moves the settings and API
+  credentials, keeps each package's feature choice and removes the old files. The accounts' own lists stay where
+  they are.
+- A check the certificate authority refuses because the names are proven already ("Domain has already been
+  validated", seen on an OV order while the organisation was still being checked) now marks those names as proven
+  and stops asking every hour.
+- Lowest supported cPanel & WHM version: 134 LTS. AutoInstall SSL 3.x stays supported for 12 months after the
+  first public release (fixes only).
+
+## 0.38.0 – 2026-12-15
+- Organisation-validated certificates (OV / EV): when the order says it is one, the form asks for the
+  organisation's legal name, address and phone (the contact's phone if left empty) and sends them with the order.
+  The certificate request names the organisation too, also on a later replacement, and a renewal form starts with
+  the same details. While the order waits, the certificate's page says the organisation is being checked. Known
+  for the 54-character tokens only; the 64-character tokens do not say the validation type.
+
+## 0.37.0 – 2026-12-15
+- For the 54-character tokens the order form now knows the product's own rules: a certificate that cannot be a
+  wildcard no longer offers one, and a wildcard-only certificate is a wildcard without asking. The root relay
+  reads the reseller's product list (at most once a day, cached root-only) and adds only validation type,
+  wildcard rules, proof methods and the most names to the order answer; no labels or prices. Orders with the
+  64-character tokens are unchanged (their product rules are still not readable with the token).
+
+## 0.36.1 – 2026-12-15
+- The root relay for the 54-character tokens carries only the request fields the plugin itself sends (and, inside
+  them, only names, validation methods and the two contacts). With the reseller's credentials attached the
+  certificate service might accept more than a token alone could, such as a paid change; anything else is now
+  refused before it leaves the server. Header lines with a line break are dropped.
+
+## 0.36.0 – 2026-12-15
+- The 54-character certificate tokens work again: their seller no longer accepts a token on its own, so the
+  hosting provider now enters reseller API credentials (Partner Code + API key) in WHM → Settings, and every call
+  for such a token is made by root with them. A cPanel account reaches them only through a small root service
+  that checks the token belongs to the order, allows only the plugin's own calls on that order and removes the
+  reseller's cost from the answers. Without credentials the customer is told the setup is not finished.
 
 ## 0.35.0 – 2026-12-15
 - A DNS record (placed by the plugin or added by the customer) is looked up before the certificate authority is

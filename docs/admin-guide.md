@@ -13,27 +13,60 @@ and the plugin does the rest: creates the private key, places the order, proves 
 authority, installs the certificate and replaces it before it ends. Private keys never leave the server; they
 are kept in the account's own cPanel SSL storage (SSL/TLS > Private Keys).
 
+Tokens of both certificate sellers work, whichever edition of the plugin is installed: the edition only changes
+the name, links and update channel in WHM.
+
+## AutoInstall SSL 3.x
+
+The old plugin stays supported for 12 months after this plugin's first public release, with bug and security
+fixes only; its tokens keep working there.
+
+Both can be installed side by side. *WHM → SSL Automation → Move from 3.x* (shown while the old plugin is on the
+server) moves its orders over:
+
+- **Look for orders** changes nothing: it lists the old plugin's orders in every account and whether each can move.
+- **Move** takes every order that can move now. The token the old plugin saved becomes this plugin's token, the
+  order goes onto the account's list, and an issued certificate stays as it is: the key the old plugin made is
+  found in the account's cPanel SSL storage, nothing is reissued and the customer is not asked for anything. The
+  old plugin's row is then switched off (shown there as "Moved to SSL Automation"), so its tasks leave the order
+  alone.
+- Not moved, with the reason on the page: orders the old plugin replaced itself, orders that ended, orders whose
+  domain left the account, orders without a saved token (the customer adds the token on the page), orders whose
+  website uses another certificate now, and orders the old plugin is about to install a new certificate for
+  (move those later).
+- **Take over the credentials** copies the old plugin's reseller API credentials (3.8.x keeps them encrypted) for a
+  mode that has none here; credentials saved here are never replaced.
+
+The move runs in the background with each account's own rights, never at the same time as the scheduler. From
+the command line: `migrate.php look|run [--only=<user>]` in `/usr/local/cpanel/3rdparty/sslautomation/bin/`. Remove
+the old plugin with its own uninstall script only after the move.
+
 ## Requirements
 
-- cPanel & WHM on Linux (tried on version 138, AlmaLinux 9).
+- cPanel & WHM 134 LTS or newer on Linux (tried on version 138, AlmaLinux 9). Older servers keep
+  AutoInstall SSL 3.x.
 - cPanel's own PHP (`/usr/local/cpanel/3rdparty/bin/php`); 8.4 for the update signature check.
 - Outgoing HTTPS from the server to the certificate service.
 - cron (the scheduler runs every ten minutes).
 
 ## Install, update, remove
 
-There is no release package yet. From an unpacked copy of the plugin, as root:
+Signed release packages are on the CDN; `release.json` there names the newest one. As root:
 
+    cd /root && curl -fsSO https://ggssl.com/cdn/releases/cpanel-unified/X.Y.Z/sslplugin-cpanel-X.Y.Z.zip
+    mkdir sslplugin-X.Y.Z && cd sslplugin-X.Y.Z && unzip -q ../sslplugin-cpanel-X.Y.Z.zip
     bash packaging/install.sh
 
+The same script also works from a copy of the repository.
+
 Running the install script of a newer version over an older one also updates it (see *Updates* below for the
-update from inside WHM). Settings and the accounts' certificates are kept. The script puts the program in `/usr/local/cpanel/3rdparty/sslplugin/`, the pages in the
-Jupiter and Meridian themes, the WHM page, the cron entry `/etc/cron.d/sslplugin` and cPanel hooks, and prints
+update from inside WHM). Settings and the accounts' certificates are kept. The script puts the program in `/usr/local/cpanel/3rdparty/sslautomation/`, the pages in the
+Jupiter and Meridian themes, the WHM page, the cron entry `/etc/cron.d/sslautomation` and cPanel hooks, and prints
 the installed version.
 
 Check an installation:
 
-    /usr/local/cpanel/3rdparty/bin/php /usr/local/cpanel/3rdparty/sslplugin/bin/sslplugin.php version
+    /usr/local/cpanel/3rdparty/bin/php /usr/local/cpanel/3rdparty/sslautomation/bin/sslplugin.php version
 
 Remove:
 
@@ -46,12 +79,12 @@ end. Each account's list (`~/.sslplugin/`) is left in its home folder.
 ## Where things are
 
 - **cPanel**: *SSL Certificates* in the *Security* section of every account that has the feature.
-- **WHM**: *Plugins > SSL Certificates Module*, with *Overview*, *Logs* and *Settings*. Only root (and resellers
+- **WHM**: *Plugins > SSL Automation*, with *Overview*, *Logs* and *Settings*. Only root (and resellers
   with all privileges) can open it.
 
 ## Updates
 
-The plugin looks for a new version once a day (a cron line in `/etc/cron.d/sslplugin`). A new version is shown on
+The plugin looks for a new version once a day (a cron line in `/etc/cron.d/sslautomation`). A new version is shown on
 the WHM overview and on the *Updates* page with its notes. *Install* starts the update in the background; it takes
 about a minute and the customer pages keep working meanwhile. With *Install new versions automatically* (Settings)
 the daily check installs it by itself.
@@ -74,7 +107,7 @@ nothing but a normal web request.
 
 From the command line, as root:
 
-    /usr/local/cpanel/3rdparty/bin/php /usr/local/cpanel/3rdparty/sslplugin/bin/update.php status|check|install|rollback
+    /usr/local/cpanel/3rdparty/bin/php /usr/local/cpanel/3rdparty/sslautomation/bin/update.php status|check|install|rollback
 
 ## Who may use it
 
@@ -117,6 +150,27 @@ the scheduler keeps a copy for this page. Tokens are shortened and nothing secre
 | Install new versions automatically | Off by default: a new version is only shown, you install it on the Updates page. |
 | Test mode | Tokens are checked against the test environment; certificates are not trusted by browsers. Switch it off before customers use the plugin. |
 
+## Reseller API credentials
+
+The 54-character certificate tokens no longer work on their own: every call for such a token is made by this
+server with your reseller **Partner Code** and **API key** (from the API settings of your reseller account).
+Enter them in *Settings → Reseller API credentials*: one pair for live certificates and, if you use Test mode,
+one for the test environment. *Save and try the credentials* tries each pair at once.
+
+- The key is stored for root only (`/var/cpanel/sslautomation/credentials.json`, mode 0600), is never shown again and
+  never reaches a cPanel account. Leave the key field empty to keep the saved key.
+- A cPanel account never calls the certificate service with your credentials itself. Its pages and background job
+  hand each call to a small root service (UAPI `SslAutomation::gateway` → admin binary `SslAutomation/Gateway` →
+  `bin/relay.php`), which first checks that the customer's token belongs to the order, allows only the plugin's own
+  calls on that one order, takes your cost out of every answer, and blocks an account for the rest of the hour
+  after 30 wrong tokens.
+- Without credentials, customers with such a token are told that you have not finished the setup yet; nothing is
+  lost and everything is tried again once the credentials are saved.
+- With the credentials the server also reads your product list once a day (`relay/products-<mode>.json`, root only),
+  so the order form knows each product's rules: whether the main name may or must be a wildcard. Prices and
+  product names are not kept and never reach an account.
+- The 64-character tokens need nothing here.
+
 ## How a domain is proven
 
 File and DNS record come first; an approval e-mail is only the fallback.
@@ -144,6 +198,10 @@ sent from the account's own address on this server, with the name from the setti
 under *Needs your attention* at the top of the account's certificate list. cPanel's notification bell does not
 accept messages from plugins, so there is nothing there.
 
+The mails are designed HTML mails with the logo and accent colour from *Branding* (a WebP logo is left out: many
+mail programs cannot show it, so the brand name is shown instead). Each one also carries the same text as plain
+text, for mail programs that show no HTML.
+
 Each customer can send their alerts to another address or switch them off for their account (*E-mail alerts* on
 the certificate list). The copy address from the settings still gets every alert, also for an account whose
 owner switched them off. With alerts off in WHM the customer's choice has no effect.
@@ -156,6 +214,41 @@ Messages the certificate service sends back (shown in the activity list) are sho
 
 The texts live in `locales/<code>.php` in the plugin folder, keyed by the English text. `php tools/i18n.php fr`
 in the source lists texts that are missing in a language file or no longer used; the tests fail on either.
+
+## AutoSSL with an ACME subscription
+
+An ACME subscription (Sectigo ACME certificate-as-a-service, RapidSSL or GeoTrust Plan & Automate switched to
+ACME) can be the certificate source of cPanel's own AutoSSL, in place of Let's Encrypt. AutoSSL then proves,
+orders, installs and renews the certificates of all accounts itself; the plugin only adds the provider.
+
+1. In your reseller account, open the subscription and copy the ACME server address, the EAB key ID and the EAB
+   HMAC key.
+2. *WHM → Plugins → SSL Automation → Settings → ACME subscription for AutoSSL*: enter the three values and save.
+   The server address is tried at once. The HMAC key is stored for root only
+   (`/var/cpanel/sslautomation/acme.json`, mode 0600) and never shown again; leave it empty to keep the saved key.
+3. *WHM → SSL/TLS → Manage AutoSSL → Providers*: choose **SSL Automation (ACME)**, accept the certificate
+   authority's terms (Sectigo: Certificate Subscriber Agreement; DigiCert: Master Services Agreement) and save.
+   WHM registers the ACME account with the subscription.
+4. AutoSSL runs every 3 hours, or at once with *Run AutoSSL For All Users* or *Manage Users*.
+
+- Only names on the subscription are certified. The certificate authority refuses a whole order for one name that
+  is not on it, so the provider leaves such names out (the log says "This name is not on the ACME subscription")
+  and asks again after an hour; names added to the subscription are picked up on the next run. The `www` name of a
+  subscription domain needs no own entry.
+- Needs cPanel's Let's Encrypt provider package (`cpanel-letsencrypt-v2`), installed on every cPanel server
+  by default. Without it the settings card says the provider is not available.
+- Removing the plugin while AutoSSL uses this provider switches AutoSSL back to Let's Encrypt first.
+- Tried on cPanel 138 with a Sectigo ACME subscription and with RapidSSL Plan & Automate (DigiCert ACME).
+
+## The customer's own ACME subscription
+
+Next to the server-wide AutoSSL provider above, each cPanel account can connect an ACME subscription of its own
+(*Certificates → ACME subscription*): the account owner pastes the ACME server address and EAB keys their seller
+shows for it. The plugin's own ACME client then issues and renews a certificate per website (domain + `www`,
+http-01 file proof), in the account's unattended run, as the account; nothing goes through root or the
+reseller's credentials. Settings and the ACME account key stay in the account's plugin folder
+(`~/.sslplugin/acme.json`, `acme-state.json`, mode 0600). Websites with a token certificate order are left to
+that order. The WHM overview lists these certificates with the account's other ones.
 
 ## Working beside cPanel's own SSL tools
 
@@ -181,10 +274,11 @@ domain is removed; the scheduler catches anything else within ten minutes.
 
 ## Where the data is
 
-- Program: `/usr/local/cpanel/3rdparty/sslplugin/`.
-- Updates: `/usr/local/cpanel/3rdparty/sslplugin-update/` (root only: the kept previous version) and
-  `/var/cpanel/sslplugin/update.json` (what the last check and update found).
-- Server settings: `/var/cpanel/sslplugin/` (readable by every account, never holds secrets).
+- Program: `/usr/local/cpanel/3rdparty/sslautomation/`.
+- Updates: `/usr/local/cpanel/3rdparty/sslautomation-update/` (root only: the kept previous version) and
+  `/var/cpanel/sslautomation/update.json` (what the last check and update found).
+- Server settings: `/var/cpanel/sslautomation/` (readable by every account, never holds secrets), except
+  `credentials.json` and `relay/` (root only: your API credentials and the relay's own records).
 - Each account's list and log: `~/.sslplugin/` in the account's home folder (only the account can read it).
 - Private keys and certificates: the account's cPanel SSL storage.
 
@@ -192,10 +286,11 @@ domain is removed; the scheduler catches anything else within ten minutes.
 
 As root, for one account (`<user>`):
 
-    sudo -u <user> /usr/local/cpanel/3rdparty/bin/php /usr/local/cpanel/3rdparty/sslplugin/bin/sslplugin.php <command>
+    sudo -u <user> /usr/local/cpanel/3rdparty/bin/php /usr/local/cpanel/3rdparty/sslautomation/bin/sslplugin.php <command>
 
 Commands: `version`, `store:list` (the account's certificates), `job:run` (run the account's check now),
-`reissue:run <id>`, `key:cleanup`, `store:remove <id>`.
+`reissue:run <id>`, `key:cleanup`, `store:remove <id>`, `migrate:look` and `migrate:run [<order>]` (the account's
+AutoInstall SSL 3.x orders).
 
 ## Known limits
 
@@ -204,6 +299,9 @@ Commands: `version`, `store:list` (the account's certificates), `job:run` (run t
 - Under the Meridian theme the page opens on its own, in Meridian's fonts with a *Back to cPanel* link: cPanel 138
   gives no Meridian frame to any third-party page (its extensions can only add cards). When a later cPanel offers
   one, the plugin uses it without an update.
-- Organisation and extended validation (OV / EV) are not built.
+- Organisation and extended validation (OV / EV): the form asks for the organisation only when the order says
+  it is OV / EV, which is known for the 54-character tokens (with reseller API credentials saved). With the
+  64-character tokens the validation type cannot be read, so an OV / EV order is sent without organisation
+  details and the certificate authority asks the reseller for them.
 - A reseller has no overview of their accounts' certificates.
-- English only.
+- English and French only (the account's cPanel language picks one).

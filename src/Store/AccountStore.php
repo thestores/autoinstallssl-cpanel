@@ -167,6 +167,12 @@ final class AccountStore
         }
     }
 
+    /** Makes the plugin folder (owner only) for files kept next to the store, such as the ACME subscription. */
+    public function prepare(): void
+    {
+        $this->prepareDirectory();
+    }
+
     private function prepareDirectory(): void
     {
         if (!file_exists($this->dir) && !is_link($this->dir)) {

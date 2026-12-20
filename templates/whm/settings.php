@@ -9,6 +9,14 @@
  * @var array<string,string>|null $flash
  * @var string $version
  * @var string $logoUri  the saved logo as an img src, '' when there is none
+ * @var array<string,string> $credentialHints   production|sandbox => "code / key ending 1234", '' = none saved
+ * @var array<string,string> $credentialCodes   production|sandbox => the saved Partner Code
+ * @var array<string,string> $credentialErrors  field => message
+ * @var string $acmeHint  the saved ACME subscription (server + end of the key ID), '' when none
+ * @var array<string,string> $acmeValues  acme_directory, acme_kid as shown in the form
+ * @var array<string,string> $acmeErrors  field => message
+ * @var bool $acmeProvider  the AutoSSL provider is installed
+ * @var bool $acmeActive  AutoSSL uses it
  */
 $bad     = static fn (string $key): string => isset($errors[$key]) ? ' sp-input--bad' : '';
 $problem = static fn (string $key): string => isset($errors[$key]) ? '<p class="sp-error">' . $e($errors[$key]) . '</p>' : '';
@@ -24,6 +32,91 @@ $problem = static fn (string $key): string => isset($errors[$key]) ? '<p class="
 <?php if ($flash !== null): ?>
 <?= $this->part('notice', $flash) ?>
 <?php endif; ?>
+
+<form method="post" action="<?= $e($self . '?page=settings') ?>" class="sp-stack sp-narrow">
+    <input type="hidden" name="<?= $e($guard::FIELD) ?>" value="<?= $e($guard->token('credentials')) ?>">
+    <input type="hidden" name="do" value="credentials">
+    <div class="sp-card">
+        <div class="sp-card__head"><h2 class="sp-subtitle">Reseller API credentials</h2></div>
+        <div class="sp-card__body sp-stack">
+            <p class="sp-help sp-help--top">Needed for the 54-character certificate tokens: they no longer work on their own, so every call for such a token is made by this server with your reseller Partner Code and API key (from the API settings of your reseller account). The customer's token is still checked against its order first, and an account can only reach its own orders. The key is kept readable by root only, is never shown again and never reaches a cPanel account. The 64-character tokens need nothing here.</p>
+<?php foreach (['production' => ['Live', 'For real certificates.'], 'sandbox' => ['Test', 'Only used while Test mode below is on.']] as $mode => [$label, $note]):
+    $codeField = 'tss_code_' . $mode;
+    $keyField  = 'tss_key_' . $mode;
+    $hint      = (string)($credentialHints[$mode] ?? '');
+    $codeBad   = isset($credentialErrors[$codeField]) ? ' sp-input--bad' : '';
+    $keyBad    = isset($credentialErrors[$keyField]) ? ' sp-input--bad' : '';
+?>
+            <fieldset class="sp-stack">
+                <legend class="sp-label"><?= $e($label) ?> <span class="sp-muted sp-small"><?= $e($hint !== '' ? '(saved: ' . $hint . ')' : '(none saved)') ?></span></legend>
+                <p class="sp-help"><?= $e($note) ?></p>
+                <div>
+                    <label class="sp-label" for="sp-<?= $e($codeField) ?>">Partner Code</label>
+                    <input class="sp-input<?= $codeBad ?>" id="sp-<?= $e($codeField) ?>" name="<?= $e($codeField) ?>" type="text" maxlength="64" autocomplete="off" value="<?= $e((string)($credentialCodes[$mode] ?? '')) ?>">
+<?php if (isset($credentialErrors[$codeField])): ?>
+                    <p class="sp-error"><?= $e($credentialErrors[$codeField]) ?></p>
+<?php endif; ?>
+                </div>
+                <div>
+                    <label class="sp-label" for="sp-<?= $e($keyField) ?>">API key</label>
+                    <input class="sp-input<?= $keyBad ?>" id="sp-<?= $e($keyField) ?>" name="<?= $e($keyField) ?>" type="password" maxlength="200" autocomplete="new-password" value="" placeholder="<?= $e($hint !== '' ? 'Leave empty to keep the saved key' : '') ?>">
+<?php if (isset($credentialErrors[$keyField])): ?>
+                    <p class="sp-error"><?= $e($credentialErrors[$keyField]) ?></p>
+<?php endif; ?>
+                </div>
+<?php if ($hint !== ''): ?>
+                <label class="sp-check">
+                    <input type="checkbox" name="tss_remove_<?= $e($mode) ?>" value="1">
+                    <span>Remove these credentials</span>
+                </label>
+<?php endif; ?>
+            </fieldset>
+<?php endforeach; ?>
+            <div class="sp-form__actions">
+                <button class="sp-btn sp-btn--primary" type="submit">Save and try the credentials</button>
+            </div>
+        </div>
+    </div>
+</form>
+
+<form method="post" action="<?= $e($self . '?page=settings') ?>" class="sp-stack sp-narrow">
+    <input type="hidden" name="<?= $e($guard::FIELD) ?>" value="<?= $e($guard->token('acme')) ?>">
+    <input type="hidden" name="do" value="acme">
+    <div class="sp-card">
+        <div class="sp-card__head"><h2 class="sp-subtitle">ACME subscription for AutoSSL</h2></div>
+        <div class="sp-card__body sp-stack">
+            <p class="sp-help sp-help--top">With an ACME subscription, AutoSSL can get its certificates from your certificate service instead of Let's Encrypt, for every account on this server. Enter the ACME server address and the EAB keys that came with the subscription, then choose "SSL Automation (ACME)" as the provider in WHM &gt; SSL/TLS &gt; Manage AutoSSL. Names that are not on the subscription are left out and listed in the AutoSSL log; nothing is ever bought. A certificate bought with a token is not replaced while it is valid. The HMAC key is kept readable by root only and is never shown again.</p>
+<?php if (empty($acmeProvider)): ?>
+            <p class="sp-help"><strong>Not available here:</strong> AutoSSL providers cannot be added on this server: cPanel's Let's Encrypt provider, which this one builds on, is not installed.</p>
+<?php endif; ?>
+            <p class="sp-help">Now: <?= $e(($acmeHint ?? '') !== '' ? 'saved (' . $acmeHint . ')' : 'no subscription saved') ?><?= !empty($acmeActive) ? $e(' - AutoSSL uses it.') : $e(' - AutoSSL does not use it.') ?></p>
+<?php foreach (['acme_directory' => ['ACME server address', 'text', 300, 'https://'], 'acme_kid' => ['EAB key ID', 'text', 200, ''], 'acme_hmac' => ['EAB HMAC key', 'password', 400, '']] as $field => [$label, $type, $max, $placeholder]):
+    $acmeBad = isset($acmeErrors[$field]) ? ' sp-input--bad' : '';
+    $acmeValue = $type === 'password' ? '' : (string)($acmeValues[$field] ?? '');
+    if ($type === 'password' && ($acmeHint ?? '') !== '') {
+        $placeholder = 'Leave empty to keep the saved key';
+    }
+?>
+            <div>
+                <label class="sp-label" for="sp-<?= $e($field) ?>"><?= $e($label) ?></label>
+                <input class="sp-input<?= $acmeBad ?>" id="sp-<?= $e($field) ?>" name="<?= $e($field) ?>" type="<?= $e($type) ?>" maxlength="<?= (int)$max ?>" autocomplete="<?= $type === 'password' ? 'new-password' : 'off' ?>" spellcheck="false" value="<?= $e($acmeValue) ?>" placeholder="<?= $e($placeholder) ?>">
+<?php if (isset($acmeErrors[$field])): ?>
+                <p class="sp-error"><?= $e($acmeErrors[$field]) ?></p>
+<?php endif; ?>
+            </div>
+<?php endforeach; ?>
+<?php if (($acmeHint ?? '') !== ''): ?>
+            <label class="sp-check">
+                <input type="checkbox" name="acme_remove" value="1">
+                <span>Remove this subscription</span>
+            </label>
+<?php endif; ?>
+            <div class="sp-form__actions">
+                <button class="sp-btn sp-btn--primary" type="submit">Save and check the address</button>
+            </div>
+        </div>
+    </div>
+</form>
 
 <form method="post" action="<?= $e($self . '?page=settings') ?>" enctype="multipart/form-data" class="sp-stack sp-narrow">
     <input type="hidden" name="<?= $e($guard::FIELD) ?>" value="<?= $e($guard->token('settings')) ?>">

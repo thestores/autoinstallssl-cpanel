@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use SslPlugin\Alert\Alerts;
+use SslPlugin\Alert\HtmlBody;
+use SslPlugin\Alert\HtmlMailer;
 use SslPlugin\Alert\Mailer;
 use SslPlugin\Alert\SendmailMailer;
 use SslPlugin\Config;
@@ -27,6 +29,28 @@ if (!class_exists('FakeMailer')) {
             }
 
             return $this->works;
+        }
+    }
+}
+
+if (!class_exists('FakeHtmlMailer')) {
+    final class FakeHtmlMailer implements HtmlMailer
+    {
+        /** @var array<int,array<string,mixed>> */
+        public array $sent = [];
+
+        public function send(string $to, string $subject, string $body, array $copies = []): bool
+        {
+            $this->sent[] = compact('to', 'subject', 'body', 'copies');
+
+            return true;
+        }
+
+        public function sendHtml(string $to, string $subject, string $text, string $html, array $copies = [], array $images = []): bool
+        {
+            $this->sent[] = compact('to', 'subject', 'text', 'html', 'copies', 'images');
+
+            return true;
         }
     }
 }
@@ -282,5 +306,42 @@ return [
         check(isset($form['errors']['alert_copy']), 'a bad copy address is refused');
         same('on', Settings::fromForm(['alerts_shown' => '1', 'alerts' => 'on', 'alert_copy' => 'ssl@host.tld'])['values']['alerts']);
         same('on', Settings::fromForm([])['values']['alerts'], 'a form without the box changes nothing');
+    },
+    'alerts: a mailer that can send a designed mail gets the same sentences as HTML, with the logo and links' => static function () use ($home, $add, $day, $now): void {
+        $dir   = $home();
+        $copy  = $home();
+        $plain = new FakeMailer();
+        $rich  = new FakeHtmlMailer();
+        $ends  = $now + 25 * $day + 100;
+        foreach ([$dir, $copy] as $d) {
+            $add($d, static function (Record $r) use ($ends): void {
+                $r->orderEndsAt            = $ends;
+                $r->installed['not_after'] = $ends;
+            });
+        }
+        $logo = $home();
+        $png  = "\x89PNG\r\n\x1a\n" . str_repeat('p', 30);
+        file_put_contents($logo . '/logo-0123abcd.png', $png);
+        $config = ['brand_name' => 'Host <&> Co', 'renewal_url' => 'https://host.tld/renew?a=1&b=2', 'support_url' => 'https://host.tld/renew', 'accent_colour' => '#AA3300', 'logo' => 'logo-0123abcd.png'];
+        same(1, (new Alerts(new AccountStore($dir, 's'), $plain, static fn (): string => 'o@x.tld', new Config($config, $logo)))->run($now));
+        same(1, (new Alerts(new AccountStore($copy, 's'), $rich, static fn (): string => 'o@x.tld', new Config($config, $logo)))->run($now));
+        $mail = $rich->sent[0];
+        same($plain->sent[0]['body'], $mail['text'], 'the plain part is the very text a plain mailer sends');
+        same($plain->sent[0]['subject'], $mail['subject']);
+        same(['type' => 'image/png', 'bytes' => $png], $mail['images'][HtmlBody::LOGO_ID]);
+        check(str_contains($mail['html'], 'src="cid:' . HtmlBody::LOGO_ID . '"') && str_contains($mail['html'], 'alt="Host &lt;&amp;&gt; Co"'), 'logo shown, name escaped');
+        check(str_contains($mail['html'], '#aa3300') && !str_contains($mail['html'], 'Host <&> Co'), 'accent used, nothing unescaped');
+        check(str_contains($mail['html'], '<a href="https://host.tld/renew?a=1&amp;b=2"'), 'the renewal address is one whole link');
+        check(str_contains($mail['html'], '<a href="https://host.tld/renew" '), 'the shorter help address is its own link');
+        same(2, substr_count($mail['html'], '<a href='));
+    },
+    'alerts: no logo, or a WebP one, and the mail carries the brand name instead' => static function (): void {
+        $html = HtmlBody::render('T', ['p'], 'f', 'Brand', '', false);
+        check(!str_contains($html, '<img') && str_contains($html, '>Brand</span>') && str_contains($html, '#2563eb'), 'name and default colour');
+        $dir = sys_get_temp_dir() . '/sslplugin-alert-webp-' . bin2hex(random_bytes(4));
+        mkdir($dir, 0700);
+        file_put_contents($dir . '/logo-0123abcd.webp', 'RIFF' . pack('V', 20) . 'WEBPVP8 ' . str_repeat('w', 12));
+        same(null, (new Config(['logo' => 'logo-0123abcd.webp'], $dir))->logoImage());
+        same(null, (new Config([]))->logoImage());
     },
 ];

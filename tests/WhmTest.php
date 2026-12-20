@@ -148,4 +148,46 @@ return [
         $settings = $app->handle('GET', ['page' => 'settings'], []);
         check(str_contains($settings, 'name="updates" value="auto"') && !str_contains($settings, 'name="updates" value="auto" checked'), 'automatic install is off by default');
     },
+    'migrate: the page lists what the runner found, starts it, and takes 3.x credentials over' => static function () use ($dir, $guard, $view, $post): void {
+        $d = $dir();
+        mkdir($d . '/old');
+        file_put_contents($d . '/migration.json', json_encode(['action' => 'look', 'running' => false, 'started_at' => time() - 60, 'finished_at' => time() - 30, 'accounts' => [
+            'alice' => ['error' => '', 'rows' => [
+                ['order' => '459718', 'domain' => 'alice.tld', 'state' => 'movable', 'text' => 'Ready to move.'],
+                ['order' => '459000', 'domain' => 'old.alice.tld', 'state' => 'no_token', 'text' => 'The earlier plugin has no usable token <b>x</b>'],
+            ]],
+            'bob' => ['error' => 'The run for this account gave no result.', 'rows' => []],
+        ]]));
+        $key = random_bytes(32);
+        file_put_contents($d . '/key', base64_encode($key));
+        $iv = random_bytes(12);
+        $ct = openssl_encrypt('test-secret-key-9', 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+        file_put_contents($d . '/settings.json', json_encode(['test' => ['partner_code' => 'P9', 'auth_token' => 'enc:v1:' . base64_encode($iv . $tag . $ct)]]));
+        $started = new ArrayObject();
+        $app = new WhmApp($guard, $view, static fn (): bool => true, $d . '/config.json', $d . '/index.json', $d . '/cron',
+            credentialsFile: $d . '/credentials.json',
+            startMigration: static function (string $do) use ($started): bool {
+                $started[] = $do;
+
+                return true;
+            },
+            migrationFile: $d . '/migration.json', oldPluginDir: $d . '/old', oldSettings: $d . '/settings.json', oldKeyFile: $d . '/key');
+
+        $html = $app->handle('GET', ['page' => 'migrate'], []);
+        check(str_contains($html, 'Move 1 order') && str_contains($html, '459000') && str_contains($html, 'Needs token'), 'rows and the move button');
+        check(str_contains($html, 'gave no result') && str_contains($html, '&lt;b&gt;x&lt;/b&gt;'), 'account errors shown, texts escaped');
+        check(str_contains($html, 'Take over the credentials'), '3.x has a pair this module lacks');
+        check(!str_contains($html, 'test-secret-key-9'), 'the key is never shown');
+        check(str_contains($app->handle('GET', [], []), 'Move from 3.x'), 'the overview links to it while 3.x is here');
+
+        $app->handle('POST', ['page' => 'migrate'], $post('migrate:run', ['do' => 'run']));
+        same(['run'], $started->getArrayCopy());
+        $html = $app->handle('POST', ['page' => 'migrate'], $post('migrate:look', ['do' => 'run']));
+        check(str_contains($html, 'Nothing was changed') && count($started) === 1, 'a form token for another action is refused');
+
+        $html = $app->handle('POST', ['page' => 'migrate'], $post('migrate:credentials', ['do' => 'credentials']));
+        check(str_contains($html, 'Credentials taken over'), $html);
+        same('P9', \SslPlugin\Gateway\Credentials::load($d . '/credentials.json')->pair('sandbox')['code'] ?? null);
+        check(!str_contains($app->handle('GET', ['page' => 'migrate'], []), 'Take over the credentials'), 'offered only while there is something to take');
+    },
 ];

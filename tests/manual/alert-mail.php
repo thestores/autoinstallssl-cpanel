@@ -10,7 +10,7 @@ declare(strict_types=1);
  * No Gateway call is made for the record (its token is not a real one and nothing is due for it).
  */
 
-require '/usr/local/cpanel/3rdparty/sslplugin/src/Autoload.php';
+require '/usr/local/cpanel/3rdparty/sslautomation/src/Autoload.php';
 
 use SslPlugin\Order\Snapshot;
 use SslPlugin\Store\AccountStore;

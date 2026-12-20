@@ -20,10 +20,18 @@ final class CpanelApp
 
     private readonly App $app;
 
-    public function __construct(AccountStore $store, Client $client, Config $config, FormGuard $guard, View $view, Uapi $uapi, ?\Closure $fetch = null, ?\Closure $lookup = null)
+    public function __construct(AccountStore $store, Client $client, Config $config, FormGuard $guard, View $view, Uapi $uapi, ?\Closure $fetch = null, ?\Closure $lookup = null, ?\SslPlugin\Gateway\HttpTransport $acmeHttp = null)
     {
         $this->app = new App($store, $client, $config, $guard, $view, new CpanelPanel($uapi, dirname($store->directory())), $fetch, $lookup);
         $this->app->offersDownloads = true; // index.live.php sends the file instead of a page
+        // the account owner's own ACME subscription (runs as the account; the scheduler's run does the issuing)
+        $this->app->acme = new \SslPlugin\Acme\AcmeIssuer(
+            $store->directory(),
+            $acmeHttp ?? new \SslPlugin\Gateway\CurlTransport(),
+            new \SslPlugin\Cpanel\AccountDomains($uapi),
+            new \SslPlugin\Cpanel\SiteCertificates($uapi),
+            new \SslPlugin\Cpanel\ProofFile(dirname($store->directory()), \SslPlugin\Cpanel\ProofFile::ACME_FOLDER),
+        );
     }
 
     /**

@@ -34,6 +34,9 @@ $ago = static function (int $time): string {
         <a class="sp-btn" href="<?= $e($self . '?page=logs') ?>">Logs</a>
         <a class="sp-btn" href="<?= $e($self . '?page=settings') ?>">Settings</a>
         <a class="sp-btn" href="<?= $e($self . '?page=update') ?>">Updates</a>
+<?php if (!empty($oldPlugin)): ?>
+        <a class="sp-btn" href="<?= $e($self . '?page=migrate') ?>">Move from 3.x</a>
+<?php endif; ?>
         <a class="sp-btn" href="<?= $e($self . '?page=diagnostics') ?>" title="One text file for support: versions, scheduler, settings, certificates and recent problems with their trace IDs">Download diagnostics</a>
         <form method="post" action="<?= $e($self) ?>">
             <input type="hidden" name="<?= $e($guard::FIELD) ?>" value="<?= $e($guard->token('run')) ?>">

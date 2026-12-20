@@ -106,6 +106,42 @@ return [
         same('http', $r->methodFor('other.tld'));
         same(EnrollInputException::class, get_class(throws(EnrollInputException::class, static fn () => EnrollRequest::fromForm(['wildcard' => '1', 'proof' => 'http'] + $form, new AccountDomains($uapi())))));
     },
+    'form: the product decides whether the main name may or must be a wildcard (G2, TSS orders)' => static function () use ($uapi, $form): void {
+        $no   = ['validation' => 'DV', 'wildcard' => 'no', 'dcv' => ['http']];
+        $only = ['validation' => 'DV', 'wildcard' => 'only', 'dcv' => ['dns-txt']];
+        same(['example.tld'], EnrollRequest::fromForm(['wildcard' => '1'] + $form, new AccountDomains($uapi()), null, $no)->names(), 'not a wildcard product');
+        same(['*.example.tld'], EnrollRequest::fromForm($form, new AccountDomains($uapi()), null, $only)->names(), 'wildcard-only product');
+        same(['*.example.tld'], EnrollRequest::fromForm(['wildcard' => '1'] + $form, new AccountDomains($uapi()), null, ['wildcard' => 'yes'])->names(), 'the customer\'s choice');
+        same(['example.tld'], EnrollRequest::fromForm($form, new AccountDomains($uapi()), null, ['wildcard' => 'yes'])->names());
+    },
+    'form: OV / EV orders ask for the organisation and send it with the order and in the request (CP-33)' => static function () use ($uapi, $form, $rsa): void {
+        $ov  = ['validation' => 'OV', 'wildcard' => 'no', 'dcv' => ['http']];
+        $e   = throws(EnrollInputException::class, static fn () => EnrollRequest::fromForm($form, new AccountDomains($uapi()), null, $ov));
+        same(['org_name', 'org_address', 'org_city', 'org_region', 'org_postal', 'org_country'], array_keys($e->errors), 'each missing field named, phone falls back to the contact');
+        $org = ['org_name' => ' Example  Ltd ', 'org_address' => 'Main street 1', 'org_city' => 'Riga', 'org_region' => 'Riga', 'org_postal' => 'LV-1010', 'org_country' => 'lv'];
+        $r   = EnrollRequest::fromForm($org + $form, new AccountDomains($uapi()), null, $ov);
+        $body = $r->toGateway();
+        same('Example Ltd', $body['contacts']['organization']['name'], 'spaces tidied');
+        same('LV', $body['contacts']['organization']['country']);
+        same($body['contacts']['administrator']['phone'], $body['contacts']['organization']['phone'], 'the contact\'s phone when none is given');
+        same('', $body['contacts']['organization']['address_line_2']);
+        same($body['contacts']['organization'], $r->choices()['organization'], 'kept for the renewal form');
+        same(['countryName' => 'LV', 'stateOrProvinceName' => 'Riga', 'localityName' => 'Riga', 'organizationName' => 'Example Ltd'], $r->csrSubject());
+        same(['commonName' => 'example.tld'] + $r->csrSubject(), LocalCsr::subject(LocalCsr::build($rsa, 'example.tld', $r->csrSubject())), 'the request names the organisation');
+        $bad = throws(EnrollInputException::class, static fn () => EnrollRequest::fromForm(['org_country' => 'Latvia', 'org_phone' => 'x1'] + $org + $form, new AccountDomains($uapi()), null, $ov));
+        same(['org_country', 'org_phone'], array_keys($bad->errors));
+        $dv = EnrollRequest::fromForm($org + $form, new AccountDomains($uapi()), null, ['validation' => 'DV'] + $ov);
+        check(!isset($dv->toGateway()['contacts']['organization']) && $dv->csrSubject() === [] && !isset($dv->choices()['organization']), 'DV: no organisation anywhere');
+        check(!isset(EnrollRequest::fromForm($org + $form, new AccountDomains($uapi()))->toGateway()['contacts']['organization']), 'product not known: none');
+    },
+    'snapshot: the product block the relay adds is read; without it nothing is known' => static function (): void {
+        $answer = ['order' => ['status' => 'pending'], 'items' => [['type' => 'certificate', 'product_id' => 'x', 'product' => ['validation' => 'ov', 'dcv' => ['email', 'DNS-TXT'], 'common_name' => ['wildcard_allowed' => true, 'single_allowed' => false]]]]];
+        same(['validation' => 'OV', 'wildcard' => 'only', 'dcv' => ['email', 'dns-txt']], Snapshot::fromGateway($answer)->product);
+        $answer['items'][0]['product']['common_name'] = ['wildcard_allowed' => false];
+        same('no', Snapshot::fromGateway($answer)->product['wildcard']);
+        unset($answer['items'][0]['product']);
+        same(null, Snapshot::fromGateway($answer)->product);
+    },
     'form: names outside the account and bad contact details are refused, each on its field' => static function () use ($uapi, $form): void {
         $e = throws(EnrollInputException::class, static fn () => EnrollRequest::fromForm(
             ['domain' => 'evil.tld', 'more' => ['also-evil.tld'], 'email' => 'nope', 'phone' => '12', 'first_name' => '', 'key_type' => 'rsa-512', 'proof' => 'magic'] + $form,
@@ -133,6 +169,19 @@ return [
         same('example.tld', $sent['common_name']['name']);
         check(!str_contains((string)$transport->sent[0]['body'], 'PRIVATE KEY'), 'the private key never leaves the server');
         check(!str_contains((string)file_get_contents($dir . '/.sslplugin/store.json'), 'PRIVATE KEY'), 'and is not in the store');
+    },
+    'enroll: a name asked to be proven with a DNS record is noted on the record' => static function () use ($home, $tss, $setup, $enroller, $uapi, $form, $placed, $ok): void {
+        $dir     = $home();
+        $id      = $setup($dir, $tss);
+        $u       = $uapi();
+        $request = EnrollRequest::fromForm($form + ['more' => ['shop.example.tld']], new AccountDomains($u))->withDns(['shop.example.tld']);
+        $record  = $enroller($dir, new FakeTransport($ok($placed)), $u)->enroll($id, $request);
+        same(['shop.example.tld'], array_keys($record->waits ?? []));
+        same('dns', $record->waits['shop.example.tld']['want']);
+
+        $dir2 = $home();
+        $id2  = $setup($dir2, $tss);
+        same(null, $enroller($dir2, new FakeTransport($ok($placed)), $u)->enroll($id2, EnrollRequest::fromForm($form, new AccountDomains($u)))->waits, 'nothing noted for a file');
     },
     'enroll: a clear refusal closes the step and frees the key for cleanup' => static function () use ($home, $tss, $setup, $enroller, $uapi, $form): void {
         $dir = $home();

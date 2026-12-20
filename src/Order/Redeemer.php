@@ -85,6 +85,13 @@ final class Redeemer
         if ($snapshot->san !== null) {
             $record->san = $snapshot->san;
         }
+        if ($snapshot->product !== null) {
+            $record->product = $snapshot->product;
+            // said only while the order waits; an answer without it does not take back a finished check
+            if ($snapshot->orgCheck !== '' || $snapshot->stage !== Snapshot::STAGE_PENDING) {
+                $record->orgCheck = $snapshot->stage === Snapshot::STAGE_PENDING ? $snapshot->orgCheck : '';
+            }
+        }
         if ($snapshot->term > 0) {
             $record->termMonths = $snapshot->term;
         }

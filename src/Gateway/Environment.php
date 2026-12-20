@@ -34,4 +34,10 @@ final class Environment
     {
         return self::BASE[$this->mode][$token->vendor()];
     }
+
+    /** The Gateway of one seller in this environment (Token::VENDOR_*) */
+    public function baseFor(string $vendor): string
+    {
+        return self::BASE[$this->mode][$vendor] ?? throw new \InvalidArgumentException('Unknown seller: ' . $vendor);
+    }
 }

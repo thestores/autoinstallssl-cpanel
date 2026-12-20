@@ -9,7 +9,7 @@ declare(strict_types=1);
  */
 
 require '/usr/local/cpanel/php/cpanel.php';
-require '/usr/local/cpanel/3rdparty/sslplugin/src/Autoload.php';
+require '/usr/local/cpanel/3rdparty/sslautomation/src/Autoload.php';
 
 use SslPlugin\Config;
 use SslPlugin\Cpanel\PageFrame;
@@ -30,8 +30,8 @@ $uapi   = new UapiLive($cpanel);
 Lang::fromAccount($uapi); // CP-24: the pages speak the account's cPanel language where a translation exists
 $config = Config::load();
 $guard  = FormGuard::fromEnvironment();
-$view   = new View('/usr/local/cpanel/3rdparty/sslplugin/templates', ['self' => CpanelApp::SELF, 'guard' => $guard]);
-$frame  = new PageFrame($cpanel, Lang::t('SSL Certificates'), 'sslplugin', dirname(__DIR__));
+$view   = new View('/usr/local/cpanel/3rdparty/sslautomation/templates', ['self' => CpanelApp::SELF, 'guard' => $guard]);
+$frame  = new PageFrame($cpanel, Lang::t('SSL Certificates'), 'sslautomation', dirname(__DIR__));
 $log    = null;
 
 try {
@@ -40,7 +40,7 @@ try {
     $log     = new ActivityLog($store->directory());
     $app     = new CpanelApp(
         $store,
-        new Client(new CurlTransport(), $config->environment(), $log->gateway(...)),
+        new Client(new CurlTransport(), $config->environment(), $log->gateway(...), \SslPlugin\Gateway\RelayBroker::forProcess($uapi)),
         $config,
         $guard,
         $view,
@@ -63,7 +63,7 @@ try {
     $content = $app->handle((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'), $_GET, $_POST);
 } catch (Throwable $e) {
     // never a blank page or a PHP error for the customer; the detail goes to cPanel's error log
-    error_log('sslplugin: ' . get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+    error_log('sslautomation: ' . get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
     $log?->note('error', 'A page could not be shown (' . get_class($e) . ' in ' . basename($e->getFile()) . ':' . $e->getLine() . ')');
     $content = $view->render('cpanel/problem', ['title' => Lang::t('Something went wrong'), 'text' => Lang::t('The page could not be shown.'), 'code' => 'PAGE']);
 }
