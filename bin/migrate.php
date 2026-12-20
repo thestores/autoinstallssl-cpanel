@@ -14,6 +14,9 @@ declare(strict_types=1);
  *   migrate.php look              which 3.x orders there are and whether each can move (nothing changes)
  *   migrate.php run               move every order that can move now
  *   migrate.php run --only=USER   one account
+ *   migrate.php auto              what the install and the daily task start: nothing on a server that never had
+ *                                 3.x; otherwise 3.x's API credentials and (once) its test/live mode are taken
+ *                                 over, then the same as "run". An order that could not move is tried again daily.
  *
  * For a 3.x order with no token kept, root reads the token by the order number with the reseller API credentials,
  * and hands it to the account only when the order's domain belongs to that account and its website on this server
@@ -23,9 +26,11 @@ declare(strict_types=1);
 use SslPlugin\Config;
 use SslPlugin\Gateway\Credentials;
 use SslPlugin\Gateway\CurlTransport;
+use SslPlugin\Migration\OldCredentials;
 use SslPlugin\Migration\OldStore;
 use SslPlugin\Migration\OrderToken;
 use SslPlugin\Worker\HookEvent;
+use SslPlugin\Whm\Settings;
 use SslPlugin\Worker\LogBook;
 
 if (PHP_SAPI !== 'cli' || !function_exists('posix_geteuid') || posix_geteuid() !== 0) {
@@ -40,9 +45,27 @@ const SP_STATE   = '/var/cpanel/autoinstallssl';
 const SP_RESULT  = SP_STATE . '/migration.json';
 
 $action = $argv[1] ?? '';
-if (!in_array($action, ['look', 'run'], true)) {
-    fwrite(STDERR, "Usage: migrate.php look|run [--only=USER]\n");
+if (!in_array($action, ['look', 'run', 'auto'], true)) {
+    fwrite(STDERR, "Usage: migrate.php look|run|auto [--only=USER]\n");
     exit(2);
+}
+$auto = $action === 'auto';
+if ($auto) {
+    if (!is_dir(OldCredentials::LEGACY) || is_link(OldCredentials::LEGACY)) {
+        exit(0); // 3.x was never on this server
+    }
+    $old3x = new OldCredentials();
+    $old3x->takeInto();
+    // 3.x's mode, once: a server whose 3.x worked in test mode goes on in test mode; later the setting is the admin's
+    $taken = OldCredentials::LEGACY . '/.mode-taken';
+    if (!is_file($taken)) {
+        if ($old3x->mode() === \SslPlugin\Gateway\Environment::SANDBOX && Settings::current()['environment'] !== 'sandbox') {
+            Settings::save(array_merge(Settings::current(), ['environment' => 'sandbox']));
+        }
+        @file_put_contents($taken, gmdate('c') . "\n");
+        @chmod($taken, 0600);
+    }
+    $action = 'run';
 }
 $only = '';
 foreach ($argv as $argument) {
@@ -70,7 +93,7 @@ $lock = fopen(SP_STATE . '/scheduler.lock', 'c');
 if ($lock === false || !flock($lock, LOCK_EX)) {
     exit(1);
 }
-$state = ['action' => $action, 'running' => true, 'started_at' => time(), 'finished_at' => 0, 'accounts' => []];
+$state = ['action' => $action, 'auto' => $auto, 'running' => true, 'started_at' => time(), 'finished_at' => 0, 'accounts' => []];
 $old   = is_readable(SP_RESULT) ? json_decode((string)file_get_contents(SP_RESULT), true) : null;
 if ($only !== '' && is_array($old['accounts'] ?? null)) {
     $state['accounts'] = $old['accounts']; // one account again: the others keep what was found before

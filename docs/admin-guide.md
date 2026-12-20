@@ -31,8 +31,10 @@ Installing this version on a server with 3.x:
   account's order list (`~/.autoinstallssl/`) stay where they are. Databases of versions up to 3.6.6 are left alone;
 - installs nothing on any website and changes no certificate.
 
-**From that moment 3.x's tasks no longer run: move its orders right away.** *WHM → AutoInstall SSL → Move from
-3.x* (the overview reminds you until it has run):
+From that moment 3.x's tasks no longer run, so **the install starts the move of its orders by itself**, in the
+background: 3.x's reseller API credentials and its test/live mode are taken over first, then every order that can
+move is moved. An order that could not move is tried again once a day, and the WHM overview says how many still
+wait. *WHM → AutoInstall SSL → Move from 3.x* shows every order and lets you start a look or a move yourself:
 
 - **Look for orders** changes nothing: it lists 3.x's orders in every account and whether each can move.
 - **Move** takes every order that can move now. The token 3.x saved becomes this version's token, the order goes

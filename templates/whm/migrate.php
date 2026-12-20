@@ -26,7 +26,7 @@ $label = ['movable' => 'Ready', 'moved' => 'Moved', 'replaced' => 'Replaced', 'e
 <div class="sp-head">
     <div>
         <h1 class="sp-title">Move from AutoInstall SSL 3.x</h1>
-        <p class="sp-lead">This version took the place of AutoInstall SSL 3.x on this server. The orders 3.x looked after move over with the token it saved: the customer is not asked for anything, nothing is reissued and every website keeps its certificate. Until an order is moved, nothing renews or replaces its certificate.</p>
+        <p class="sp-lead">This version took the place of AutoInstall SSL 3.x on this server. The orders 3.x looked after move over with the token it saved: the customer is not asked for anything, nothing is reissued and every website keeps its certificate. The move starts by itself when this version is installed and runs again every day for orders that could not move; until an order is moved, nothing renews or replaces its certificate.</p>
     </div>
 </div>
 

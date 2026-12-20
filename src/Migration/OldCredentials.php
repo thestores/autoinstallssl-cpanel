@@ -48,6 +48,18 @@ final class OldCredentials
         return $pairs;
     }
 
+    /** The mode 3.x worked in (its setting LIVE / TEST), '' when it cannot be read */
+    public function mode(): string
+    {
+        $data = is_file($this->settings) && !is_link($this->settings) ? json_decode((string)@file_get_contents($this->settings), true) : null;
+
+        return match (is_array($data) ? strtoupper(trim((string)($data['mode'] ?? ''))) : '') {
+            'TEST'  => Environment::SANDBOX,
+            'LIVE'  => Environment::PRODUCTION,
+            default => '',
+        };
+    }
+
     /**
      * @return list<string> the environments a pair was taken over for
      */
