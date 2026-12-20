@@ -12,6 +12,8 @@ use SslPlugin\Gateway\CurlTransport;
 use SslPlugin\Gateway\Environment;
 use SslPlugin\Gateway\Token;
 use SslPlugin\Gateway\TransportException;
+use SslPlugin\Migration\Mover;
+use SslPlugin\Migration\OldCredentials;
 use SslPlugin\Update\Updater;
 use SslPlugin\Version;
 use SslPlugin\View\View;
@@ -30,6 +32,8 @@ use SslPlugin\Worker\LogBook;
  *   ?page=logs       what the accounts' runs and pages did: Gateway calls, problems (&account=, &problems=1,
  *                    &download=1 gives the same entries as a text file for support)
  *   ?page=diagnostics  one text file for support: versions, scheduler, settings, certificates, recent problems
+ *   ?page=migrate    orders of the earlier plugin AutoInstall SSL 3.x: look for them, move them (POST do=look|run, both
+ *                    run bin/migrate.php in the background) and take its reseller API credentials over (do=credentials)
  */
 final class WhmApp
 {
@@ -59,6 +63,12 @@ final class WhmApp
         private readonly string $acmeProviderFile = AcmeSettings::PROVIDER,
         /** reads an ACME server address: fn(string $url): ?bool (true an ACME directory, false not one, null no answer) @var (\Closure(string):?bool)|null */
         private readonly ?\Closure $checkAcmeDirectory = null,
+        /** starts bin/migrate.php look|run in the background, true when it was started @var (\Closure(string):bool)|null */
+        private readonly ?\Closure $startMigration = null,
+        private readonly string $migrationFile = '/var/cpanel/sslautomation/migration.json',
+        private readonly string $oldPluginDir = '/usr/local/cpanel/base/frontend/jupiter/autoinstallssl',
+        private readonly string $oldSettings = OldCredentials::SETTINGS,
+        private readonly string $oldKeyFile = OldCredentials::KEYFILE,
     ) {
     }
 
@@ -73,6 +83,7 @@ final class WhmApp
             'settings' => $this->settings($method, $post, $uploads),
             'logs'     => $this->logs($query),
             'update'   => $this->update($method, $post),
+            'migrate'  => $this->migrate($method, $post),
             default    => $this->overview($method, $post),
         };
     }
@@ -184,6 +195,74 @@ final class WhmApp
             'autosslReplaces' => self::autosslReplaces($this->autosslFile),
             'version'   => Version::current(),
             'newVersion' => ($state = $this->updates()->state())['available'] ? (string)$state['latest'] : '',
+            'oldPlugin' => $this->oldPluginHere(),
+        ]);
+    }
+
+    /** Is the earlier plugin AutoInstall SSL 3.x (or what it left behind) on this server */
+    private function oldPluginHere(): bool
+    {
+        return is_dir($this->oldPluginDir) || is_file($this->oldSettings) || is_file($this->migrationFile);
+    }
+
+    /** @param array<string,mixed> $post */
+    private function migrate(string $method, array $post): string
+    {
+        $flash = null;
+        $do    = is_string($post['do'] ?? null) ? $post['do'] : '';
+        if (strtoupper($method) === 'POST') {
+            if (!in_array($do, ['look', 'run', 'credentials'], true) || !$this->guard->accepts('migrate:' . $do, $method, $post)) {
+                $flash = ['tone' => 'warning', 'title' => 'Nothing was changed', 'text' => 'The page was open for too long. Please try again.'];
+            } elseif ($do === 'credentials') {
+                $old   = new OldCredentials($this->oldSettings, $this->oldKeyFile);
+                $had   = array_keys($old->pairs());
+                $taken = $old->takeInto($this->credentialsFile);
+                $name  = static fn (string $mode): string => $mode === Environment::SANDBOX ? 'test' : 'live';
+                $flash = match (true) {
+                    $taken !== [] => ['tone' => 'success', 'title' => 'Credentials taken over', 'text' => 'The ' . implode(' and ', array_map($name, $taken)) . ' credentials of AutoInstall SSL are saved here now. Check them in Settings.'],
+                    $had !== []   => ['tone' => 'info', 'title' => 'Nothing to take over', 'text' => 'Credentials are saved here already for every mode AutoInstall SSL has; saved ones are never replaced.'],
+                    default       => ['tone' => 'warning', 'title' => 'No credentials found', 'text' => 'AutoInstall SSL has no readable credentials on this server. Enter them in Settings.'],
+                };
+            } else {
+                $started = $this->startMigration !== null && ($this->startMigration)($do);
+                $flash   = $started
+                    ? ['tone' => 'success', 'title' => $do === 'run' ? 'The move was started' : 'The accounts are being looked at', 'text' => 'Reload this page in a minute to see the result.']
+                    : ['tone' => 'danger', 'title' => 'It could not be started', 'text' => 'Check that the module\'s files are in place.'];
+            }
+        }
+        $state = is_readable($this->migrationFile) ? json_decode((string)@file_get_contents($this->migrationFile), true) : null;
+        $state = is_array($state) ? $state : [];
+        $rows  = [];
+        $count = array_fill_keys([Mover::MOVABLE, Mover::MOVED, 'other'], 0);
+        foreach (is_array($state['accounts'] ?? null) ? $state['accounts'] : [] as $account => $found) {
+            if (!is_array($found)) {
+                continue;
+            }
+            if (($found['error'] ?? '') !== '') {
+                $rows[] = ['account' => (string)$account, 'domain' => '', 'order' => '', 'state' => 'failed', 'text' => (string)$found['error']];
+            }
+            foreach (is_array($found['rows'] ?? null) ? $found['rows'] : [] as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                $rows[] = ['account' => (string)$account, 'domain' => (string)($row['domain'] ?? ''), 'order' => (string)($row['order'] ?? ''), 'state' => (string)($row['state'] ?? ''), 'text' => (string)($row['text'] ?? '')];
+                $key = in_array($row['state'] ?? '', [Mover::MOVABLE, Mover::MOVED], true) ? (string)$row['state'] : 'other';
+                $count[$key]++;
+            }
+        }
+        $credentials = Credentials::load($this->credentialsFile);
+        $oldPairs    = array_keys((new OldCredentials($this->oldSettings, $this->oldKeyFile))->pairs());
+
+        return $this->view->render('whm/migrate', [
+            'flash'      => $flash,
+            'rows'       => $rows,
+            'counts'     => $count,
+            'running'    => ($state['running'] ?? false) === true && time() - (int)($state['started_at'] ?? 0) < 3600,
+            'action'     => (string)($state['action'] ?? ''),
+            'finishedAt' => (int)($state['finished_at'] ?? 0),
+            'oldPlugin'  => is_dir($this->oldPluginDir),
+            'canTake'    => array_values(array_filter($oldPairs, static fn (string $mode): bool => $credentials->pair($mode) === null)) !== [],
+            'missing'    => $credentials->pair(Environment::PRODUCTION) === null && $credentials->pair(Environment::SANDBOX) === null,
         ]);
     }
 

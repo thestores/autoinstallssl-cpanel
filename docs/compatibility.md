@@ -64,6 +64,7 @@ certificates; no production server has run it yet.
 
 - A published signed release (the update itself is built; the first release waits for its signature).
 - The Meridian frame around the page, once cPanel offers one to plugins (used automatically then).
-- Migration from AutoInstall SSL 3.x.
+- Moving from AutoInstall SSL 3.x with an order placed by 3.x itself (tried with a 3.x order list made from a real
+  issued order).
 - A reseller's overview of their accounts.
 - Languages other than English and French.

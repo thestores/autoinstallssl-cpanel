@@ -19,8 +19,27 @@ the name, links and update channel in WHM.
 ## AutoInstall SSL 3.x
 
 The old plugin stays supported for 12 months after this plugin's first public release, with bug and security
-fixes only; its tokens keep working there. Moving its certificates over automatically waits for the certificate
-service (it cannot read the old plugin's orders yet).
+fixes only; its tokens keep working there.
+
+Both can be installed side by side. *WHM → SSL Automation → Move from 3.x* (shown while the old plugin is on the
+server) moves its orders over:
+
+- **Look for orders** changes nothing: it lists the old plugin's orders in every account and whether each can move.
+- **Move** takes every order that can move now. The token the old plugin saved becomes this plugin's token, the
+  order goes onto the account's list, and an issued certificate stays as it is: the key the old plugin made is
+  found in the account's cPanel SSL storage, nothing is reissued and the customer is not asked for anything. The
+  old plugin's row is then switched off (shown there as "Moved to SSL Automation"), so its tasks leave the order
+  alone.
+- Not moved, with the reason on the page: orders the old plugin replaced itself, orders that ended, orders whose
+  domain left the account, orders without a saved token (the customer adds the token on the page), orders whose
+  website uses another certificate now, and orders the old plugin is about to install a new certificate for
+  (move those later).
+- **Take over the credentials** copies the old plugin's reseller API credentials (3.8.x keeps them encrypted) for a
+  mode that has none here; credentials saved here are never replaced.
+
+The move runs in the background with each account's own rights, never at the same time as the scheduler. From
+the command line: `migrate.php look|run [--only=<user>]` in `/usr/local/cpanel/3rdparty/sslautomation/bin/`. Remove
+the old plugin with its own uninstall script only after the move.
 
 ## Requirements
 
@@ -270,7 +289,8 @@ As root, for one account (`<user>`):
     sudo -u <user> /usr/local/cpanel/3rdparty/bin/php /usr/local/cpanel/3rdparty/sslautomation/bin/sslplugin.php <command>
 
 Commands: `version`, `store:list` (the account's certificates), `job:run` (run the account's check now),
-`reissue:run <id>`, `key:cleanup`, `store:remove <id>`.
+`reissue:run <id>`, `key:cleanup`, `store:remove <id>`, `migrate:look` and `migrate:run [<order>]` (the account's
+AutoInstall SSL 3.x orders).
 
 ## Known limits
 

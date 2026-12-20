@@ -20,6 +20,8 @@ ini_set('serialize_precision', '-1'); // amounts print as 41.73, not 41.72999999
  *   sslplugin.php reissue:run ID                replace a certificate now: new key, new request (the old one stays installed meanwhile)
  *   sslplugin.php job:run [--sites]             the unattended run for this account (started by the server's scheduler);
  *                                               --sites: also check that the websites of the certificates still exist
+ *   sslplugin.php migrate:look                  the orders of AutoInstall SSL 3.x in this account and whether each can move
+ *   sslplugin.php migrate:run [ORDER]           move them (or one) over to this plugin (started by bin/migrate.php)
  *
  * SSLPLUGIN_ENV=sandbox switches TheSSLStore tokens to the sandbox Gateway.
  */
@@ -179,6 +181,31 @@ try {
             echo json_encode($report, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), "\n";
             exit(0);
 
+        case 'migrate:look':
+        case 'migrate:run':
+            if (posix_geteuid() === 0) {
+                fwrite(STDERR, "Account work never runs as root.\n");
+                exit(2);
+            }
+            $mode   = getenv('SSLPLUGIN_ENV') === 'sandbox' ? new Environment(Environment::SANDBOX) : Config::load()->environment();
+            $files  = $store();
+            $client = new Client(new CurlTransport(), $mode, (new ActivityLog($files->directory()))->gateway(...), $broker());
+            $uapi   = new UapiCli();
+            $sites  = new AccountDomains($uapi);
+            $keys   = new KeyService($uapi, Config::load()->brandName() !== '' ? Config::load()->brandName() : 'SSL plugin');
+            $mover  = new \SslPlugin\Migration\Mover(
+                new \SslPlugin\Migration\OldStore(dirname($files->directory())),
+                $files,
+                $client,
+                new Redeemer($client, $mode, $files),
+                new Installer($client, $files, $keys, $sites, new SiteCertificates($uapi)),
+                $sites,
+                new SiteCertificates($uapi),
+            );
+            $rows = $command === 'migrate:look' ? $mover->look() : (isset($argv[2]) ? [$mover->move((string)$argv[2])] : $mover->moveAll());
+            echo json_encode(['rows' => $rows], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), "\n";
+            exit(0);
+
         case 'reissue:run':
             if (posix_geteuid() === 0) {
                 fwrite(STDERR, "Account work never runs as root.\n");
@@ -191,7 +218,7 @@ try {
             exit(0);
 
         default:
-            fwrite(STDERR, "Commands: version, token:info, gateway:details, token:redeem (token on standard input), store:list, store:remove, key:new, key:cleanup, reissue:run, job:run\n");
+            fwrite(STDERR, "Commands: version, token:info, gateway:details, token:redeem (token on standard input), store:list, store:remove, key:new, key:cleanup, reissue:run, job:run, migrate:look, migrate:run\n");
             exit($command === 'help' ? 0 : 2);
     }
 } catch (InvalidTokenException $e) {
