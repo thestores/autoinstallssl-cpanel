@@ -3,11 +3,11 @@
 Short public list. 0.41.0 is the first signed release package (self-update); earlier versions were development
 versions installed with `packaging/install.sh`.
 
-## 0.43.0 – not released yet
+## 0.43.0 – 2026-12-20
 - New: *WHM → SSL Automation → Move from 3.x* moves the orders of AutoInstall SSL 3.x over with the tokens it saved:
   no customer is asked for anything, nothing is reissued and every website keeps its certificate; the old plugin
   then leaves the order alone. Its reseller API credentials can be taken over too.
-  An order it kept no token for is read by its order number with the reseller API credentials, used only when
+  An order it kept no token for (or whose token is refused) is read by its order number with the reseller API credentials, used only when
   the account's website already serves that order's certificate.
 - The private key of a certificate added by token is found among all of the account's keys (it was only looked
   for among 60), and faster: keys are compared by their public part, only the fitting one is opened.
