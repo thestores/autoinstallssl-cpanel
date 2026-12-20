@@ -157,6 +157,7 @@ return [
                 ['order' => '459000', 'domain' => 'old.alice.tld', 'state' => 'no_token', 'text' => 'The earlier plugin has no usable token <b>x</b>'],
             ]],
             'bob' => ['error' => 'The run for this account gave no result.', 'rows' => []],
+            'carol' => ['error' => '', 'skipped' => 'The account is suspended; it was left as it is.', 'rows' => []],
         ]]));
         $key = random_bytes(32);
         file_put_contents($d . '/key', base64_encode($key));
@@ -176,6 +177,7 @@ return [
         $html = $app->handle('GET', ['page' => 'migrate'], []);
         check(str_contains($html, 'Move 1 order') && str_contains($html, '459000') && str_contains($html, 'Needs token'), 'rows and the move button');
         check(str_contains($html, 'gave no result') && str_contains($html, '&lt;b&gt;x&lt;/b&gt;'), 'account errors shown, texts escaped');
+        check((bool)preg_match('/Skipped<\/span><\/div>\s*<div[^>]*>[^<]*<[^>]*>The account is suspended/', $html) || (str_contains($html, 'The account is suspended') && substr_count($html, '>Problem<') === 1), 'a suspended account is skipped, not a problem');
         check(str_contains($html, 'Take over the credentials'), '3.x has a pair this module lacks');
         check(!str_contains($html, 'test-secret-key-9'), 'the key is never shown');
         check(str_contains($app->handle('GET', [], []), 'Move from 3.x'), 'the overview links to it while 3.x is here');

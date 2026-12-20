@@ -174,7 +174,7 @@ foreach (glob('/var/cpanel/users/*') ?: [] as $file) {
         continue;
     }
     if (file_exists('/var/cpanel/suspended/' . $user)) {
-        $state['accounts'][$user] = ['error' => 'The account is suspended; it was left as it is.', 'rows' => []];
+        $state['accounts'][$user] = ['error' => '', 'skipped' => 'The account is suspended; it was left as it is. Move its orders once it is active again.', 'rows' => []];
         continue;
     }
     $env = ['PATH' => '/usr/local/cpanel/3rdparty/bin:/usr/local/bin:/usr/bin:/bin', 'HOME' => (string)$account['dir'], 'USER' => $user, 'LOGNAME' => $user, 'LANG' => 'C'];
