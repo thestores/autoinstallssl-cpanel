@@ -199,6 +199,14 @@ return [
         same([], $store->read()->all(), 'and not kept');
         same(0, (new OldStore($dir))->rows()['459718']['status'], '3.x row untouched');
     },
+    'migrate: a saved token the service refuses counts as no token' => static function () use ($home, $cpanel, $mover, $row, $theirs): void {
+        $dir = $home(['459718' => $row()]);
+        [$m, $store] = $mover($dir, $cpanel($dir, $theirs['cert']), new FakeTransport(new HttpResponse(401, '{"code":"AUX-1","message":"Authentication failed"}')));
+        $result = $m->move('459718');
+        same('no_token', $result['state'], $result['text']);
+        same([], $store->read()->all());
+        same(0, (new OldStore($dir))->rows()['459718']['status'], '3.x row untouched');
+    },
     'migrate: an order whose website uses another certificate now is not moved' => static function () use ($home, $cpanel, $mover, $row, $other, $issued, $files): void {
         $dir  = $home(['459718' => $row()]);
         $uapi = $cpanel($dir, $other['cert']);

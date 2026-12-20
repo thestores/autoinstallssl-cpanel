@@ -113,7 +113,7 @@ final class Mover
         if ($state !== self::MOVABLE) {
             return ['order' => $order, 'domain' => $domain, 'state' => $state, 'text' => self::text($state)];
         }
-        $token = self::token($row) ?? $given;
+        $token = $given ?? self::token($row); // root's token wins: it is read when the saved one is missing or refused
         if ($token === null) {
             return ['order' => $order, 'domain' => $domain, 'state' => self::NO_TOKEN, 'text' => self::text(self::NO_TOKEN)];
         }
@@ -125,11 +125,16 @@ final class Mover
         } catch (InvalidTokenException $e) {
             return ['order' => $order, 'domain' => $domain, 'state' => self::NO_TOKEN, 'text' => self::text(self::NO_TOKEN)];
         } catch (GatewayException $e) {
+            if ($e->kind === GatewayException::KIND_TOKEN) {
+                // refused: as good as no token
+                return ['order' => $order, 'domain' => $domain, 'state' => self::NO_TOKEN, 'text' => 'The token the earlier plugin saved is not accepted by the certificate service. The customer adds the order\'s current token on the SSL Automation page.'];
+            }
+
             return ['order' => $order, 'domain' => $domain, 'state' => self::FAILED, 'text' => 'The certificate service did not accept the saved token: ' . $e->getMessage()];
         }
         $record = $redeemed['record'];
         $added  = $redeemed['added'];
-        $strict = self::token($row) === null; // a token read by order number: nothing new is installed with it
+        $strict = $given !== null; // a token read by order number: nothing new is installed with it
         if ($strict && ($redeemed['snapshot']->stage !== Snapshot::STAGE_ISSUED || ($redeemed['snapshot']->orderRef !== '' && $redeemed['snapshot']->orderRef !== $order))) {
             if ($added) {
                 $this->store->update(static fn (StoreData $data) => $data->remove($record->id));
