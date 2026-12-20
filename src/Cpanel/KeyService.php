@@ -89,15 +89,52 @@ final class KeyService implements \SslPlugin\Panel\Keys
 
     /**
      * Looks through the private keys kept in cPanel for the one a certificate was issued for, whoever put it
-     * there (uploaded by the customer, moved with the account). Null when cPanel has no such key.
+     * there (uploaded by the customer, moved with the account, made by an earlier plugin). Null when cPanel has no
+     * such key.
+     *
+     * cPanel's key list carries each key's public part, so EVERY key is compared with the certificates without
+     * opening it; only a key whose public part fits is read and checked. A key whose public part cannot be
+     * compared is still read one by one, at most $limit of them (meant for keys the list describes in a way not
+     * seen here).
      *
      * @param string[] $certificates PEM; the first one that has a key wins
      * @return array{id:string,text:string}|null
      */
     public function findKeyFor(array $certificates, int $limit = 60): ?array
     {
-        $found = null;
-        foreach (array_slice($this->listKeys(), 0, $limit) as $key) {
+        $wanted = [];
+        foreach ($certificates as $certificate) {
+            foreach (self::publicPartsOf((string)$certificate) as $part) {
+                $wanted[$part] = true;
+            }
+        }
+        $keys  = $this->listKeys();
+        $fits  = [];
+        $other = [];
+        foreach ($keys as $key) {
+            $part = self::normalPart($key['public']);
+            if ($part === '' || $wanted === []) {
+                $other[] = $key;
+            } elseif (isset($wanted[$part])) {
+                $fits[] = $key;
+            }
+        }
+        $found = $this->firstFitting($fits, $certificates) ?? $this->firstFitting(array_slice($other, 0, $limit), $certificates);
+        while (openssl_error_string() !== false) {
+            // drain OpenSSL's message queue so later calls do not report these
+        }
+
+        return $found;
+    }
+
+    /**
+     * @param array<int,array{id:string,public:string,name:string}> $keys
+     * @param string[] $certificates
+     * @return array{id:string,text:string}|null
+     */
+    private function firstFitting(array $keys, array $certificates): ?array
+    {
+        foreach ($keys as $key) {
             try {
                 $text = $this->keyText($key['id']);
             } catch (UapiException $e) {
@@ -105,16 +142,45 @@ final class KeyService implements \SslPlugin\Panel\Keys
             }
             foreach ($certificates as $certificate) {
                 if (@openssl_x509_check_private_key($certificate, $text)) {
-                    $found = ['id' => $key['id'], 'text' => $text];
-                    break 2;
+                    return ['id' => $key['id'], 'text' => $text];
                 }
             }
         }
-        while (openssl_error_string() !== false) {
-            // drain OpenSSL's message queue so later calls do not report these
+
+        return null;
+    }
+
+    /**
+     * The public part of a certificate's key in the forms cPanel's key list may use: the RSA modulus, or the
+     * ECDSA public point (with and without its leading 04).
+     *
+     * @return string[]
+     */
+    private static function publicPartsOf(string $certificate): array
+    {
+        $public = @openssl_pkey_get_public($certificate);
+        $detail = $public === false ? false : openssl_pkey_get_details($public);
+        if (!is_array($detail)) {
+            return [];
+        }
+        if (isset($detail['rsa']['n'])) {
+            return [self::normalPart(bin2hex($detail['rsa']['n']))];
+        }
+        if (isset($detail['ec']['x'], $detail['ec']['y'])) {
+            $point = bin2hex($detail['ec']['x']) . bin2hex($detail['ec']['y']);
+
+            return [self::normalPart('04' . $point), self::normalPart($point)];
         }
 
-        return $found;
+        return [];
+    }
+
+    /** Lower-case hex without separators or leading zeros, '' when it is not hex at all */
+    private static function normalPart(string $part): string
+    {
+        $part = strtolower((string)preg_replace('/[\s:]/', '', $part));
+
+        return preg_match('/^[0-9a-f]+$/', $part) === 1 ? ltrim($part, '0') : '';
     }
 
     /**
