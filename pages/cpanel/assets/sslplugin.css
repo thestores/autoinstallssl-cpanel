@@ -154,6 +154,21 @@
     font-weight: 600;
 }
 
+/* the product's own logo (AutoInstall SSL), shown while the hosting provider has set none; it takes the text colour */
+.sp-brand--product {
+    padding: 0;
+    background: none;
+    border: 0;
+    color: #1b2438;
+}
+
+.sp-brand--product svg {
+    display: block;
+    height: 34px;
+    width: auto;
+    max-width: 100%;
+}
+
 .sp-head {
     display: flex;
     flex-wrap: wrap;

@@ -127,7 +127,7 @@ final class Mover
         } catch (GatewayException $e) {
             if ($e->kind === GatewayException::KIND_TOKEN) {
                 // refused: as good as no token
-                return ['order' => $order, 'domain' => $domain, 'state' => self::NO_TOKEN, 'text' => 'The token the earlier plugin saved is not accepted by the certificate service. The customer adds the order\'s current token on the SSL Automation page.'];
+                return ['order' => $order, 'domain' => $domain, 'state' => self::NO_TOKEN, 'text' => 'The token the earlier plugin saved is not accepted by the certificate service. The customer adds the order\'s current token on the AutoInstall SSL page.'];
             }
 
             return ['order' => $order, 'domain' => $domain, 'state' => self::FAILED, 'text' => 'The certificate service did not accept the saved token: ' . $e->getMessage()];
@@ -281,7 +281,7 @@ final class Mover
             self::MOVED    => 'Moved before.',
             self::REPLACED => 'Replaced by a newer order in the earlier plugin; nothing to move.',
             self::BUSY     => 'The earlier plugin is about to install a new certificate for this order. Move it once that is installed.',
-            self::NO_TOKEN => 'The earlier plugin has no usable token for this order. The customer adds the token on the SSL Automation page.',
+            self::NO_TOKEN => 'The earlier plugin has no usable token for this order. The customer adds the token on the AutoInstall SSL page.',
             self::GONE     => 'The domain is not part of this account any more; skipped.',
             self::ENDED    => 'The order was cancelled or has ended; nothing to move.',
             self::NOT_USED => 'The website uses another certificate now, so this order was not moved.',

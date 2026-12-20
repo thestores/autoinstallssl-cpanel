@@ -521,7 +521,7 @@ return [
     'This token is already used on this account' => 'Ce jeton est déjà utilisé sur ce compte',
     'This token was not accepted. Please check that it is complete, or ask your hosting provider for a new one.' => 'Ce jeton n\'a pas été accepté. Vérifiez qu\'il est complet, ou demandez-en un nouveau à votre hébergeur.',
     'This usually takes a few minutes. This page updates by itself.' => 'Cela prend généralement quelques minutes. Cette page se met à jour d\'elle-même.',
-    'To see the details, log in to {panel} and open "SSL Certificates".' => 'Pour voir les détails, connectez-vous à {panel} et ouvrez « Certificats SSL ».',
+    'To see the details, log in to {panel} and open "{product}".' => 'Pour voir les détails, connectez-vous à {panel} et ouvrez « {product} ».',
     'Token' => 'Jeton',
     'Token accepted' => 'Jeton accepté',
     'Type' => 'Type',

@@ -485,7 +485,7 @@ final class WhmApp
             AcmeSettings::forgetRefused($this->acmeRefusedFile);
             $state = $this->acmeState(null) + $state;
             $state['flash'] = $active
-                ? ['tone' => 'warning', 'title' => 'ACME subscription removed', 'text' => 'AutoSSL still uses SSL Automation (ACME) and will fail until you enter a subscription again or choose another provider in WHM > SSL/TLS > Manage AutoSSL.']
+                ? ['tone' => 'warning', 'title' => 'ACME subscription removed', 'text' => 'AutoSSL still uses AutoInstall SSL (ACME) and will fail until you enter a subscription again or choose another provider in WHM > SSL/TLS > Manage AutoSSL.']
                 : ['tone' => 'success', 'title' => 'ACME subscription removed', 'text' => 'Nothing else changed.'];
 
             return $this->view->render('whm/settings', $state);
@@ -532,8 +532,8 @@ final class WhmApp
         }
         $state = $this->acmeState($next) + $state;
         $how   = $active
-            ? 'AutoSSL already uses SSL Automation (ACME)' . ($next->sameKeysAs($now) ? '.' : ': choose it once more in WHM > SSL/TLS > Manage AutoSSL so it registers with the new keys.')
-            : 'Next: in WHM > SSL/TLS > Manage AutoSSL, choose "SSL Automation (ACME)" as the provider and accept the terms.';
+            ? 'AutoSSL already uses AutoInstall SSL (ACME)' . ($next->sameKeysAs($now) ? '.' : ': choose it once more in WHM > SSL/TLS > Manage AutoSSL so it registers with the new keys.')
+            : 'Next: in WHM > SSL/TLS > Manage AutoSSL, choose "AutoInstall SSL (ACME)" as the provider and accept the terms.';
         $state['flash'] = [
             'tone'  => $found === null ? 'warning' : 'success',
             'title' => 'ACME subscription saved',

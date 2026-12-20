@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace SslPlugin\Acme;
 
 /**
- * The host's ACME subscription for the AutoSSL provider "SSL Automation (ACME)" (CP-41): the ACME server address
+ * The host's ACME subscription for the AutoSSL provider "AutoInstall SSL (ACME)" (CP-41): the ACME server address
  * and the EAB key ID + HMAC key the certificate service gave with the subscription.
  *
  *   /var/cpanel/sslautomation/acme.json   root:root 0600, written only by the WHM settings page,

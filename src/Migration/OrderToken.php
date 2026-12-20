@@ -44,7 +44,7 @@ final class OrderToken
     public function verified(string $order, string $domain): Token|string
     {
         if (preg_match('/^[0-9]{1,15}$/', $order) !== 1) {
-            return 'The earlier plugin has neither a token nor a usable order number for this order. The customer adds the token on the SSL Automation page.';
+            return 'The earlier plugin has neither a token nor a usable order number for this order. The customer adds the token on the AutoInstall SSL page.';
         }
         if ($this->header === null) {
             return 'The earlier plugin kept no token for this order, and no reseller API credentials are saved to read it with. Save them on the Settings page first.';
@@ -52,12 +52,12 @@ final class OrderToken
         try {
             $item = $this->get($order, '');
             if ($item === null) {
-                return 'Order ' . $order . ' could not be read with your reseller API credentials (it may belong to another reseller account). The customer adds the token on the SSL Automation page.';
+                return 'Order ' . $order . ' could not be read with your reseller API credentials (it may belong to another reseller account). The customer adds the token on the AutoInstall SSL page.';
             }
             $item  = is_array($item['items'][0] ?? null) ? $item['items'][0] : $item;
             $token = (string)($item['id'] ?? '') === $order ? self::token((string)($item['token'] ?? '')) : null;
             if ($token === null) {
-                return 'The certificate service gave no token for order ' . $order . '. The customer adds the token on the SSL Automation page.';
+                return 'The certificate service gave no token for order ' . $order . '. The customer adds the token on the AutoInstall SSL page.';
             }
             $files = $this->get($order, '/files');
         } catch (TransportException $e) {
@@ -70,7 +70,7 @@ final class OrderToken
             CertBundle::certificates((array)($files['files'] ?? [])),
         )));
         if ($theirs === []) {
-            return 'This order has no issued certificate (it still waits for one, or it has ended), so it cannot be told whose it is. The customer adds the token on the SSL Automation page.';
+            return 'This order has no issued certificate (it still waits for one, or it has ended), so it cannot be told whose it is. The customer adds the token on the AutoInstall SSL page.';
         }
         foreach ([$domain, 'www.' . $domain] as $host) {
             if (in_array(($this->served)($host), $theirs, true)) {
@@ -78,7 +78,7 @@ final class OrderToken
             }
         }
 
-        return 'The website does not use the certificate of this order, so the token was not read for it. If the order should protect the website, the customer adds its token on the SSL Automation page.';
+        return 'The website does not use the certificate of this order, so the token was not read for it. If the order should protect the website, the customer adds its token on the AutoInstall SSL page.';
     }
 
     /** @return array<string,mixed>|null null when the order is not one of this reseller account */
