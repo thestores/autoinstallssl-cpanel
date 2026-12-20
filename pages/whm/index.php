@@ -9,7 +9,7 @@ declare(strict_types=1);
  */
 
 require_once '/usr/local/cpanel/php/WHM.php';
-require '/usr/local/cpanel/3rdparty/sslautomation/src/Autoload.php';
+require '/usr/local/cpanel/3rdparty/autoinstallssl/src/Autoload.php';
 
 use SslPlugin\Branding\Logo;
 use SslPlugin\Config;
@@ -22,7 +22,7 @@ if (getenv('REMOTE_USER') !== 'root') {
     exit('Only the root user can open this page.');
 }
 
-const SP_CORE = '/usr/local/cpanel/3rdparty/sslautomation';
+const SP_CORE = '/usr/local/cpanel/3rdparty/autoinstallssl';
 
 $guard = FormGuard::fromEnvironment();
 $view  = new View(SP_CORE . '/templates', ['self' => WhmApp::SELF, 'guard' => $guard]);
@@ -90,7 +90,7 @@ try {
     }
     $content = $app->handle((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'), $_GET, $_POST, $uploads);
 } catch (Throwable $e) {
-    error_log('sslautomation: ' . get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+    error_log('autoinstallssl: ' . get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
     $content = $view->render('cpanel/problem', ['title' => 'Something went wrong', 'text' => 'The page could not be shown.', 'code' => 'WHM-PAGE']);
 }
 
@@ -100,7 +100,7 @@ $css    = (string)@file_get_contents(SP_CORE . '/assets/sslplugin.css');
 // WHM's header for PHP pages does not get the user's saved answer to its "Consent and Privacy" box, so the box
 // would slide out on every visit. When an answer is on file, tell the header's own script it was answered.
 ob_start();
-WHM::header('SSL Certificates', 0, 0);
+WHM::header(\SslPlugin\Branding\Product::NAME, 0, 0);
 $header = (string)ob_get_clean();
 $user   = preg_replace('/[^a-z0-9_.-]/i', '', (string)($_SERVER['REMOTE_USER'] ?? ''));
 $saved  = $user !== '' ? (string)@file_get_contents('/var/cpanel/whm/nvdata/' . $user . '.yaml') : '';

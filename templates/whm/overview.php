@@ -27,7 +27,7 @@ $ago = static function (int $time): string {
 ?>
 <div class="sp-head">
     <div>
-        <h1 class="sp-title">SSL Certificates</h1>
+        <h1 class="sp-title">Certificates</h1>
         <p class="sp-lead">Certificates the accounts on this server manage with the module.</p>
     </div>
     <div class="sp-row">

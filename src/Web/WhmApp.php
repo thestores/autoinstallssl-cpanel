@@ -46,7 +46,7 @@ final class WhmApp
         private readonly \Closure $startScheduler,
         private readonly string $settingsFile = Config::FILE,
         private readonly string $indexFile = Index::FILE,
-        private readonly string $cronFile = '/etc/cron.d/sslautomation',
+        private readonly string $cronFile = '/etc/cron.d/autoinstallssl',
         private readonly string $autosslFile = '/var/cpanel/autossl.json',
         private readonly string $logDir = LogBook::DIR,
         private readonly string $cpanelVersionFile = '/usr/local/cpanel/version',
@@ -65,7 +65,7 @@ final class WhmApp
         private readonly ?\Closure $checkAcmeDirectory = null,
         /** starts bin/migrate.php look|run in the background, true when it was started @var (\Closure(string):bool)|null */
         private readonly ?\Closure $startMigration = null,
-        private readonly string $migrationFile = '/var/cpanel/sslautomation/migration.json',
+        private readonly string $migrationFile = '/var/cpanel/autoinstallssl/migration.json',
         private readonly string $oldPluginDir = '/usr/local/cpanel/base/frontend/jupiter/autoinstallssl',
         private readonly string $oldSettings = OldCredentials::SETTINGS,
         private readonly string $oldKeyFile = OldCredentials::KEYFILE,

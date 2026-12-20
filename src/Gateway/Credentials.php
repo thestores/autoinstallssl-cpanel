@@ -9,13 +9,13 @@ namespace SslPlugin\Gateway;
  * TSS no longer lets an order token call the API on its own (2026-12-15), so every call for a TSS
  * token is made by root with these credentials (see Relay). GGS tokens still work alone and need nothing here.
  *
- *   /var/cpanel/sslautomation/credentials.json   root:root 0600, written only by the WHM settings page
+ *   /var/cpanel/autoinstallssl/credentials.json   root:root 0600, written only by the WHM settings page
  *
  * The file never reaches a cPanel account: accounts only ever talk to the root relay. Never log a key.
  */
 final class Credentials
 {
-    public const FILE = '/var/cpanel/sslautomation/credentials.json';
+    public const FILE = '/var/cpanel/autoinstallssl/credentials.json';
 
     private const CODE = '/^[A-Za-z0-9_-]{1,64}$/';
     private const KEY  = '/^[A-Za-z0-9+\/=_.-]{8,200}$/';

@@ -11,7 +11,7 @@ notice() { grep -o 'sp-notice__title">[^<]*' "$O" | cut -d'>' -f2 | tr '\n' '|';
 URL=$(whmapi1 create_user_session user="$U" service=cpaneld | awk '/ url:/{print $2}' | sed 's#https://[^/]*#https://127.0.0.1:2083#')
 SESS=$(echo "$URL" | grep -o 'cpsess[0-9]*')
 curl -skL -c "$J" -b "$J" -o /dev/null "$URL"
-P="https://127.0.0.1:2083/$SESS/frontend/$THEME/sslautomation/index.live.php"
+P="https://127.0.0.1:2083/$SESS/frontend/$THEME/autoinstallssl/index.live.php"
 
 echo "== view"; curl -sk -b "$J" -o "$O" -w '%{http_code} ' "$P?page=view&id=$ID"; echo "offers replace: $(grep -c 'page=reissue' "$O")  auto: $(sed -e 's/<[^>]*>/ /g' "$O" | tr -s ' \n' ' ' | grep -o 'Replaced automatically [A-Za-z0-9 ,]\{0,24\}')"
 echo "== confirmation page"; curl -sk -b "$J" -o "$O" -w '%{http_code} ' "$P?page=reissue&id=$ID"; txt 900; echo

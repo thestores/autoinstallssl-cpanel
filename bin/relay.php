@@ -3,8 +3,8 @@
 declare(strict_types=1);
 
 /**
- * Root side of a TSS Gateway call (CP-40). Run only by the admin binary SslAutomation/Gateway, which cPanel
- * starts as root when an account calls UAPI SslAutomation::gateway:
+ * Root side of a TSS Gateway call (CP-40). Run only by the admin binary AutoInstallSsl/Gateway, which cPanel
+ * starts as root when an account calls UAPI AutoInstallSsl::gateway:
  *
  *   php relay.php --account <cPanel account>     request JSON on standard input, answer JSON on standard output
  *

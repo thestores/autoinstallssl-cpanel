@@ -6,14 +6,14 @@ namespace SslPlugin\Worker;
 
 /**
  * The server's copy of the accounts' activity logs, kept by root for the WHM log page:
- * /var/cpanel/sslautomation/logs/<account>.json (0600, folder 0700), plus "_server" for the scheduler's own notes.
+ * /var/cpanel/autoinstallssl/logs/<account>.json (0600, folder 0700), plus "_server" for the scheduler's own notes.
  *
  * The entries come from what an account's run printed, so they are cut down to known fields, plain values and
  * sane sizes before they are kept, exactly like the overview (Index). Root never opens the account's own log.
  */
 final class LogBook
 {
-    public const DIR    = '/var/cpanel/sslautomation/logs';
+    public const DIR    = '/var/cpanel/autoinstallssl/logs';
     public const SERVER = '_server';
 
     private const KEEP       = 500;

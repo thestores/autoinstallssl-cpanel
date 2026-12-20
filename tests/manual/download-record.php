@@ -11,7 +11,7 @@ declare(strict_types=1);
  * No order is behind the record (its token is not a real one), so its page shows that the order could not be read.
  */
 
-require '/usr/local/cpanel/3rdparty/sslautomation/src/Autoload.php';
+require '/usr/local/cpanel/3rdparty/autoinstallssl/src/Autoload.php';
 
 use SslPlugin\Cpanel\SiteCertificates;
 use SslPlugin\Cpanel\UapiCli;

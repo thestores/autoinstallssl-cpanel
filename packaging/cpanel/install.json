@@ -1,13 +1,13 @@
 [
     {
         "type": "link",
-        "id": "sslautomation",
-        "name": "SSL Certificates",
+        "id": "autoinstallssl",
+        "name": "AutoInstall SSL",
         "group_id": "security",
         "order": 1,
-        "uri": "sslautomation/index.live.php",
-        "feature": "sslautomation",
-        "icon": "sslautomation.svg",
+        "uri": "autoinstallssl/index.live.php",
+        "feature": "autoinstallssl",
+        "icon": "autoinstallssl.svg",
         "target": "_self",
         "searchText": "ssl tls https certificate"
     }

@@ -9,7 +9,7 @@ declare(strict_types=1);
  *   SSLPLUGIN_ENV=sandbox php complete-and-read.php RECORD_ID      (run as the cPanel account)
  */
 
-require '/usr/local/cpanel/3rdparty/sslautomation/src/Autoload.php';
+require '/usr/local/cpanel/3rdparty/autoinstallssl/src/Autoload.php';
 
 use SslPlugin\Cpanel\UapiCli;
 use SslPlugin\Gateway\Client;

@@ -39,7 +39,7 @@ use SslPlugin\Store\StoreData;
 final class Mover
 {
     /** what a switched-off row shows in 3.x as its reason, and how a moved row is recognised */
-    public const MARK = 'Moved to SSL Automation';
+    public const MARK = 'Moved to AutoInstall SSL';
 
     public const MOVABLE  = 'movable';   // can be moved now
     public const MOVED    = 'moved';     // moved before

@@ -19,7 +19,7 @@ if [ "$WHAT" = lint ] || [ "$WHAT" = all ]; then
 fi
 if [ "$WHAT" = lint ] || [ "$WHAT" = all ]; then
   # the AutoSSL provider with cPanel's own Perl and libraries (its parent, the Let's Encrypt provider, lives in /var/cpanel/perl)
-  S "cd $DIR && sudo /usr/local/cpanel/3rdparty/bin/perl -I/usr/local/cpanel -I/var/cpanel/perl -c packaging/autossl/SslAutomation.pm 2>&1 | tail -3"
+  S "cd $DIR && sudo /usr/local/cpanel/3rdparty/bin/perl -I/usr/local/cpanel -I/var/cpanel/perl -c packaging/autossl/AutoInstallSsl.pm 2>&1 | tail -3"
 fi
 if [ "$WHAT" = test ] || [ "$WHAT" = all ]; then
   # the tests leave their temporary folders behind; clear older ones first so /tmp never runs out of inodes again

@@ -7,7 +7,7 @@ use SslPlugin\View\View;
 use SslPlugin\Web\FormGuard;
 use SslPlugin\Web\WhmApp;
 
-// CP-41: the host's ACME subscription for the AutoSSL provider "SSL Automation (ACME)"
+// CP-41: the host's ACME subscription for the AutoSSL provider "AutoInstall SSL (ACME)"
 $dir = static function (): string {
     $dir = sys_get_temp_dir() . '/sslplugin-acme-' . bin2hex(random_bytes(5));
     mkdir($dir, 0700);
@@ -38,7 +38,7 @@ return [
         file_put_contents($file, '{"directory":"http://x","kid":"a","hmac":"' . $hmac . '"}');
         same(null, AcmeSettings::load($file), 'broken settings ignored');
 
-        file_put_contents($d . '/autossl.json', '{"provider":"SslAutomation"}');
+        file_put_contents($d . '/autossl.json', '{"provider":"AutoInstallSsl"}');
         check(AcmeSettings::active($d . '/autossl.json'), 'provider active');
         file_put_contents($d . '/autossl.json', '{"provider":"LetsEncrypt"}');
         check(!AcmeSettings::active($d . '/autossl.json'), 'other provider');
@@ -78,7 +78,7 @@ return [
         $html = $app->handle('POST', ['page' => 'settings'], $post(['acme_directory' => 'https://down.example-ca.com', 'acme_kid' => 'KeyId_1234', 'acme_hmac' => $hmac]));
         check(str_contains($html, 'could not be reached just now'), 'saved unchecked when the server does not answer');
 
-        file_put_contents($d . '/autossl.json', '{"provider":"SslAutomation"}');
+        file_put_contents($d . '/autossl.json', '{"provider":"AutoInstallSsl"}');
         $html = $app->handle('POST', ['page' => 'settings'], $post(['acme_remove' => '1']));
         check(str_contains($html, 'ACME subscription removed') && str_contains($html, 'will fail until'), 'removing an active subscription warns');
         same(null, AcmeSettings::load($d . '/acme.json'), 'removed');
@@ -87,13 +87,13 @@ return [
         check(str_contains($html, 'was not saved'), 'foreign form refused');
     },
     'packaging: the AutoSSL provider builds on the Let\'s Encrypt provider and keeps its secrets out of the log' => static function (): void {
-        $pm = (string)file_get_contents(dirname(__DIR__) . '/packaging/autossl/SslAutomation.pm');
-        check(str_contains($pm, 'package Cpanel::SSL::Auto::Provider::SslAutomation;'), 'namespace AutoSSL looks for');
+        $pm = (string)file_get_contents(dirname(__DIR__) . '/packaging/autossl/AutoInstallSsl.pm');
+        check(str_contains($pm, 'package Cpanel::SSL::Auto::Provider::AutoInstallSsl;'), 'namespace AutoSSL looks for');
         check(str_contains($pm, 'use parent qw( Cpanel::SSL::Auto::Provider::LetsEncrypt );'), 'built on the Let\'s Encrypt provider');
-        check(str_contains($pm, "'/var/cpanel/sslautomation'"), 'reads the plugin folder');
+        check(str_contains($pm, "'/var/cpanel/autoinstallssl'"), 'reads the plugin folder');
         check(preg_match('/->log\([^;]*(hmac|kid|key_pem)/i', $pm) === 0, 'no key in a log line');
         $install = (string)file_get_contents(dirname(__DIR__) . '/packaging/install.sh');
-        check(str_contains($install, 'packaging/autossl/SslAutomation.pm'), 'installed');
-        check(str_contains((string)file_get_contents(dirname(__DIR__) . '/packaging/uninstall.sh'), 'Provider/SslAutomation.pm'), 'removed on uninstall');
+        check(str_contains($install, 'packaging/autossl/AutoInstallSsl.pm'), 'installed');
+        check(str_contains((string)file_get_contents(dirname(__DIR__) . '/packaging/uninstall.sh'), 'Provider/AutoInstallSsl.pm'), 'removed on uninstall');
     },
 ];

@@ -10,7 +10,7 @@ field() { grep -o 'name="sp_form" value="[0-9a-f]*"' "$O" | grep -o '[0-9a-f]\{6
 URL=$(whmapi1 create_user_session user="$U" service=cpaneld | awk '/ url:/{print $2}' | sed 's#https://[^/]*#https://127.0.0.1:2083#')
 SESS=$(echo "$URL" | grep -o 'cpsess[0-9]*')
 curl -skL -c "$J" -b "$J" -o /dev/null "$URL"
-P="https://127.0.0.1:2083/$SESS/frontend/$THEME/sslautomation/index.live.php"
+P="https://127.0.0.1:2083/$SESS/frontend/$THEME/autoinstallssl/index.live.php"
 
 curl -sk -b "$J" -o "$O" "$P?page=add"
 curl -sk -b "$J" -o "$O" -w 'add %{http_code}\n' --data-urlencode "sp_form=$(field)" --data-urlencode "token=$TOK" "$P?page=add"

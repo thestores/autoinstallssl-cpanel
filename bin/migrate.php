@@ -6,7 +6,7 @@ declare(strict_types=1);
 /**
  * Moving the orders of the earlier plugin "AutoInstall SSL" 3.x over, started as root from WHM (or by hand):
  * runs "sslplugin.php migrate:look" or "migrate:run" as each cPanel account that has a 3.x order list, and keeps
- * what they report in /var/cpanel/sslautomation/migration.json (root, 0600) for the WHM page.
+ * what they report in /var/cpanel/autoinstallssl/migration.json (root, 0600) for the WHM page.
  *
  * Root opens nothing inside a home directory: it only sees whether the 3.x list exists there. The work runs with
  * the account's own rights, as the scheduler's jobs do, and never at the same moment as one of them.
@@ -36,7 +36,7 @@ require dirname(__DIR__) . '/src/Autoload.php';
 
 const SP_PHP     = '/usr/local/cpanel/3rdparty/bin/php';
 const SP_TIMEOUT = 900;
-const SP_STATE   = '/var/cpanel/sslautomation';
+const SP_STATE   = '/var/cpanel/autoinstallssl';
 const SP_RESULT  = SP_STATE . '/migration.json';
 
 $action = $argv[1] ?? '';

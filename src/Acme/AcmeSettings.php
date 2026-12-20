@@ -8,18 +8,18 @@ namespace SslPlugin\Acme;
  * The host's ACME subscription for the AutoSSL provider "AutoInstall SSL (ACME)" (CP-41): the ACME server address
  * and the EAB key ID + HMAC key the certificate service gave with the subscription.
  *
- *   /var/cpanel/sslautomation/acme.json   root:root 0600, written only by the WHM settings page,
- *                                         read by packaging/autossl/SslAutomation.pm (the provider)
+ *   /var/cpanel/autoinstallssl/acme.json   root:root 0600, written only by the WHM settings page,
+ *                                         read by packaging/autossl/AutoInstallSsl.pm (the provider)
  *
  * The HMAC key is a secret: it is never shown again, never logged and never reaches a cPanel account.
  */
 final class AcmeSettings
 {
-    public const FILE    = '/var/cpanel/sslautomation/acme.json';
-    public const REFUSED = '/var/cpanel/sslautomation/acme-refused.json';
-    public const ISSUED  = '/var/cpanel/sslautomation/acme-issued.json';
-    public const PROVIDER = '/var/cpanel/perl/Cpanel/SSL/Auto/Provider/SslAutomation.pm';
-    public const MODULE   = 'SslAutomation';
+    public const FILE    = '/var/cpanel/autoinstallssl/acme.json';
+    public const REFUSED = '/var/cpanel/autoinstallssl/acme-refused.json';
+    public const ISSUED  = '/var/cpanel/autoinstallssl/acme-issued.json';
+    public const PROVIDER = '/var/cpanel/perl/Cpanel/SSL/Auto/Provider/AutoInstallSsl.pm';
+    public const MODULE   = 'AutoInstallSsl';
 
     private const KID  = '/^[A-Za-z0-9_-]{1,200}$/';
     private const HMAC = '/^[A-Za-z0-9_-]{16,400}$/';

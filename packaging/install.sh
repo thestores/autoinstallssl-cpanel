@@ -6,7 +6,7 @@ set -euo pipefail
 [ -d /usr/local/cpanel ] || { echo "cPanel is not installed on this server."; exit 1; }
 
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
-ID=sslautomation
+ID=autoinstallssl
 CORE=/usr/local/cpanel/3rdparty/$ID
 FRONTEND=/usr/local/cpanel/base/frontend
 WHMDIR=/usr/local/cpanel/whostmgr/docroot/cgi/$ID
@@ -75,11 +75,11 @@ mkdir -p /var/cpanel/$ID && chmod 755 /var/cpanel/$ID
 
 # TSS calls (CP-40): the accounts reach the root relay only through this UAPI module and admin binary;
 # the API credentials (credentials.json, 0600) and the relay's own files stay root-only
-echo "Relay -> /usr/local/cpanel/bin/admin/SslAutomation"
-install -o root -g root -m 0644 "$SRC/packaging/cpanel/SslAutomation.pm" /usr/local/cpanel/Cpanel/API/SslAutomation.pm
-mkdir -p /usr/local/cpanel/bin/admin/SslAutomation && chmod 0755 /usr/local/cpanel/bin/admin/SslAutomation
-install -o root -g root -m 0700 "$SRC/packaging/adminbin/Gateway" /usr/local/cpanel/bin/admin/SslAutomation/Gateway
-install -o root -g root -m 0644 "$SRC/packaging/adminbin/Gateway.conf" /usr/local/cpanel/bin/admin/SslAutomation/Gateway.conf
+echo "Relay -> /usr/local/cpanel/bin/admin/AutoInstallSsl"
+install -o root -g root -m 0644 "$SRC/packaging/cpanel/AutoInstallSsl.pm" /usr/local/cpanel/Cpanel/API/AutoInstallSsl.pm
+mkdir -p /usr/local/cpanel/bin/admin/AutoInstallSsl && chmod 0755 /usr/local/cpanel/bin/admin/AutoInstallSsl
+install -o root -g root -m 0700 "$SRC/packaging/adminbin/Gateway" /usr/local/cpanel/bin/admin/AutoInstallSsl/Gateway
+install -o root -g root -m 0644 "$SRC/packaging/adminbin/Gateway.conf" /usr/local/cpanel/bin/admin/AutoInstallSsl/Gateway.conf
 mkdir -p /var/cpanel/$ID/relay && chmod 0700 /var/cpanel/$ID/relay
 [ -f /var/cpanel/$ID/credentials.json ] && chown root:root /var/cpanel/$ID/credentials.json && chmod 0600 /var/cpanel/$ID/credentials.json
 
@@ -87,8 +87,8 @@ mkdir -p /var/cpanel/$ID/relay && chmod 0700 /var/cpanel/$ID/relay
 # Let's Encrypt provider, so it is only offered where that provider is installed. Its files stay root-only.
 LEP=/var/cpanel/perl/Cpanel/SSL/Auto/Provider
 if [ -f "$LEP/LetsEncrypt.pm" ]; then
-    echo "AutoSSL provider -> $LEP/SslAutomation.pm"
-    install -o root -g root -m 0644 "$SRC/packaging/autossl/SslAutomation.pm" "$LEP/SslAutomation.pm"
+    echo "AutoSSL provider -> $LEP/AutoInstallSsl.pm"
+    install -o root -g root -m 0644 "$SRC/packaging/autossl/AutoInstallSsl.pm" "$LEP/AutoInstallSsl.pm"
     for f in acme.json acme-account.json acme-issued.json acme-refused.json; do
         [ -f "/var/cpanel/$ID/$f" ] && chown root:root "/var/cpanel/$ID/$f" && chmod 0600 "/var/cpanel/$ID/$f"
     done
