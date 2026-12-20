@@ -85,7 +85,7 @@ $problem = static fn (string $key): string => isset($errors[$key]) ? '<p class="
     <div class="sp-card">
         <div class="sp-card__head"><h2 class="sp-subtitle">ACME subscription for AutoSSL</h2></div>
         <div class="sp-card__body sp-stack">
-            <p class="sp-help sp-help--top">With an ACME subscription, AutoSSL can get its certificates from your certificate service instead of Let's Encrypt, for every account on this server. Enter the ACME server address and the EAB keys that came with the subscription, then choose "SSL Automation (ACME)" as the provider in WHM &gt; SSL/TLS &gt; Manage AutoSSL. Names that are not on the subscription are left out and listed in the AutoSSL log; nothing is ever bought. A certificate bought with a token is not replaced while it is valid. The HMAC key is kept readable by root only and is never shown again.</p>
+            <p class="sp-help sp-help--top">With an ACME subscription, AutoSSL can get its certificates from your certificate service instead of Let's Encrypt, for every account on this server. Enter the ACME server address and the EAB keys that came with the subscription, then choose "AutoInstall SSL (ACME)" as the provider in WHM &gt; SSL/TLS &gt; Manage AutoSSL. Names that are not on the subscription are left out and listed in the AutoSSL log; nothing is ever bought. A certificate bought with a token is not replaced while it is valid. The HMAC key is kept readable by root only and is never shown again.</p>
 <?php if (empty($acmeProvider)): ?>
             <p class="sp-help"><strong>Not available here:</strong> AutoSSL providers cannot be added on this server: cPanel's Let's Encrypt provider, which this one builds on, is not installed.</p>
 <?php endif; ?>

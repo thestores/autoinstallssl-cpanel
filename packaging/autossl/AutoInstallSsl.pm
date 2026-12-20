@@ -1,9 +1,9 @@
-package Cpanel::SSL::Auto::Provider::SslAutomation;
+package Cpanel::SSL::Auto::Provider::AutoInstallSsl;
 
-# AutoSSL provider "SSL Automation (ACME)", installed by the SSL Automation plugin.
+# AutoSSL provider "AutoInstall SSL (ACME)", installed by the AutoInstall SSL plugin.
 #
 # The host's own ACME subscription (an ACME server address + EAB key ID + EAB HMAC key, entered in
-# WHM > Plugins > SSL Automation > Settings) takes the place of Let's Encrypt for the whole server.
+# WHM > Plugins > AutoInstall SSL > Settings) takes the place of Let's Encrypt for the whole server.
 # Everything else - the orders, the HTTP and DNS proof, installing the certificates and renewing them -
 # is cPanel's own Let's Encrypt provider: this module subclasses it and changes only
 #   - which ACME server is used and how the account is registered (EAB),
@@ -12,7 +12,7 @@ package Cpanel::SSL::Auto::Provider::SslAutomation;
 #   - which certificates count as AutoSSL's own: only the ones this provider issued (by serial number),
 #     never other certificates from the same authority (a bought certificate is never replaced).
 #
-# Files, all root:root 0600 in /var/cpanel/sslautomation/:
+# Files, all root:root 0600 in /var/cpanel/autoinstallssl/:
 #   acme.json          the ACME server + EAB keys (written by the WHM page only)
 #   acme-account.json  the ACME account this server registered with them (key + account URL)
 #   acme-issued.json   serial numbers of the certificates this provider issued
@@ -32,14 +32,14 @@ use Cpanel::Exception ();
 use JSON              ();
 
 use constant {
-    DISPLAY_NAME     => 'SSL Automation (ACME)',
+    DISPLAY_NAME     => 'AutoInstall SSL (ACME)',
     CHECK_FREQUENCY  => '3hours',
     REFUSED_TTL      => 3600,
     FINALIZE_WAIT    => 300,
     MAX_PROBE_ORDERS => 120,
 };
 
-our $DIR = '/var/cpanel/sslautomation';
+our $DIR = '/var/cpanel/autoinstallssl';
 
 sub _file ($name) { return "$DIR/$name" }
 
@@ -60,11 +60,11 @@ sub _write_json ( $path, $data ) {
     my $old  = umask 077;
     my $ok   = open( my $fh, '>', $temp );
     umask $old;
-    die "SSL Automation: cannot write $path" if !$ok;
+    die "AutoInstall SSL: cannot write $path" if !$ok;
     print {$fh} JSON->new->canonical->encode($data);
-    close $fh or die "SSL Automation: cannot write $path";
+    close $fh or die "AutoInstall SSL: cannot write $path";
     chmod 0600, $temp;
-    rename $temp, $path or die "SSL Automation: cannot write $path";
+    rename $temp, $path or die "AutoInstall SSL: cannot write $path";
     return;
 }
 
@@ -72,13 +72,13 @@ sub _write_json ( $path, $data ) {
 sub _settings {
     my $s = _read_json( _file('acme.json') );
     if ( !$s || !$s->{'directory'} || !$s->{'kid'} || !$s->{'hmac'} ) {
-        die Cpanel::Exception->create_raw('SSL Automation (ACME) has no ACME subscription yet. Enter its ACME server and EAB keys in WHM > Plugins > SSL Automation > Settings.');
+        die Cpanel::Exception->create_raw('AutoInstall SSL (ACME) has no ACME subscription yet. Enter its ACME server and EAB keys in WHM > Plugins > AutoInstall SSL > Settings.');
     }
     return $s;
 }
 
 sub _host_and_path ($url) {
-    my ( $host, $path ) = $url =~ m{\Ahttps://([A-Za-z0-9.-]+(?::[0-9]+)?)(/[^\s?#]*)?\z} or die Cpanel::Exception->create_raw('SSL Automation (ACME): the ACME server address is not an https address.');
+    my ( $host, $path ) = $url =~ m{\Ahttps://([A-Za-z0-9.-]+(?::[0-9]+)?)(/[^\s?#]*)?\z} or die Cpanel::Exception->create_raw('AutoInstall SSL (ACME): the ACME server address is not an https address.');
     return ( $host, ( defined $path && length $path ) ? $path : '/' );
 }
 
@@ -87,7 +87,7 @@ sub _host_and_path ($url) {
 
 {
 
-    package Cpanel::SSL::Auto::Provider::SslAutomation::ACME;
+    package Cpanel::SSL::Auto::Provider::AutoInstallSsl::ACME;
 
     use parent qw( Net::ACME2 );
 
@@ -133,7 +133,7 @@ sub _get_acme ($self) {    ## no critic qw(Proto)
         my $s   = _settings();
         my $acc = _account($s);
         my ( $host, $path ) = _host_and_path( $s->{'directory'} );
-        Cpanel::SSL::Auto::Provider::SslAutomation::ACME->new(
+        Cpanel::SSL::Auto::Provider::AutoInstallSsl::ACME->new(
             key     => $acc->{'key_pem'},
             key_id  => $acc->{'key_id'},
             sa_host => $host,
@@ -186,7 +186,7 @@ sub EXPORT_PROPERTIES ( $self, %props ) {    ## no critic qw(Proto)
             externalAccountBinding => { kid => $s->{'kid'}, mac_key => $s->{'hmac'} },
         );
         my $acc = _account($s);
-        $acc->{'key_id'} = $acme->key_id() or die 'SSL Automation (ACME): the ACME server gave no account.';
+        $acc->{'key_id'} = $acme->key_id() or die 'AutoInstall SSL (ACME): the ACME server gave no account.';
         _write_json( _file('acme-account.json'), $acc );
     }
     return;
@@ -233,7 +233,7 @@ sub handle_new_certificate ( $self, %opts ) {    ## no critic qw(Proto)
             $issued->{$serial} = $now if length $serial;
             _write_json( _file('acme-issued.json'), $issued );
             1;
-        } or $self->log( 'warn', 'SSL Automation (ACME) could not note the new certificate as its own: it may not renew it.' );
+        } or $self->log( 'warn', 'AutoInstall SSL (ACME) could not note the new certificate as its own: it may not renew it.' );
     }
     return $self->SUPER::handle_new_certificate(%opts);
 }
@@ -323,10 +323,10 @@ sub _finalize_order_and_confirm ( $self, $order, $csr_pem ) {    ## no critic qw
     my $until  = time + FINALIZE_WAIT;
     while ( $status ne 'valid' ) {
         if ( $status ne 'pending' && $status ne 'processing' ) {
-            die Cpanel::Exception->create_raw("SSL Automation (ACME): the certificate order failed (status: $status).");
+            die Cpanel::Exception->create_raw("AutoInstall SSL (ACME): the certificate order failed (status: $status).");
         }
         if ( time > $until ) {
-            die Cpanel::Exception->create_raw('SSL Automation (ACME): the certificate authority did not issue within ' . FINALIZE_WAIT . ' seconds. AutoSSL asks again on its next run.');
+            die Cpanel::Exception->create_raw('AutoInstall SSL (ACME): the certificate authority did not issue within ' . FINALIZE_WAIT . ' seconds. AutoSSL asks again on its next run.');
         }
         sleep 3;
         $status = $acme->poll_order($order);
@@ -343,7 +343,7 @@ sub _filter_dcv_cached_domains ( $self, $autossl_dcv ) {    ## no critic qw(Prot
 # cPanel's Let's Encrypt provider may change its inner methods in an update: say so in the AutoSSL log
 sub ON_START_CHECK ($self) {    ## no critic qw(Proto)
     my @missing = grep { !Cpanel::SSL::Auto::Provider::LetsEncrypt->can($_) } qw(_filter_dcv_cached_domains _finalize_order_and_confirm get_vhost_dcv_errors renew_ssl);
-    $self->log( 'warn', "SSL Automation (ACME): this cPanel version's Let's Encrypt provider has changed (@missing missing). Please update the SSL Automation plugin." ) if @missing;
+    $self->log( 'warn', "AutoInstall SSL (ACME): this cPanel version's Let's Encrypt provider has changed (@missing missing). Please update the AutoInstall SSL plugin." ) if @missing;
     return $self->SUPER::ON_START_CHECK();
 }
 

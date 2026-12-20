@@ -53,7 +53,7 @@ certificates; no production server has run it yet.
 | Server move | Built and unit-tested, not tried end to end |
 | AutoSSL next to the plugin, names given back to AutoSSL | Tried |
 | Own ACME client per account (customer's subscription, http-01): DigiCert ACME via RapidSSL Plan & Automate, Sectigo ACME | Tried (cPanel 138) |
-| AutoSSL provider "SSL Automation (ACME)": Sectigo ACME, RapidSSL Plan & Automate on ACME (DigiCert) | Tried (cPanel 138) |
+| AutoSSL provider "AutoInstall SSL (ACME)": Sectigo ACME, RapidSSL Plan & Automate on ACME (DigiCert) | Tried (cPanel 138) |
 | Subdomain removed, account renamed or removed, backup restored on the same server (hooks) | Tried |
 | Account transferred from another server | Not tried |
 | Downloads (certificate, intermediates, key, PFX), also of an issued certificate not installed here | Tried |

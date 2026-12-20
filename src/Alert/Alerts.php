@@ -308,7 +308,7 @@ final class Alerts
                 $paragraphs[] = $line;
             }
         }
-        $paragraphs[] = Lang::t('To see the details, log in to {panel} and open "SSL Certificates".', ['panel' => \SslPlugin\Panel\PanelName::get()]) . ($this->config->supportUrl() !== '' ? ' ' . Lang::t('Need help? {url}', ['url' => $this->config->supportUrl()]) : '');
+        $paragraphs[] = Lang::t('To see the details, log in to {panel} and open "{product}".', ['panel' => \SslPlugin\Panel\PanelName::get(), 'product' => \SslPlugin\Branding\Product::NAME]) . ($this->config->supportUrl() !== '' ? ' ' . Lang::t('Need help? {url}', ['url' => $this->config->supportUrl()]) : '');
         $brand  = $this->config->brandName();
         $footer = $brand !== '' ? Lang::t('This message was sent automatically by {brand} because a certificate of your hosting account needs your attention.', ['brand' => $brand]) : Lang::t('This message was sent automatically because a certificate of your hosting account needs your attention.');
 

@@ -48,7 +48,7 @@ $run = static function (array $command): array {
 /** a published release in $cdn: the ZIP of $files, release.json listing $listed (default: the same files), signed */
 $publish = static function (string $cdn, $key, string $version, array $files, ?array $listed = null, array $more = []): void {
     @mkdir($cdn . '/' . $version, 0700, true);
-    $asset = 'sslplugin-cpanel-' . $version . '.zip';
+    $asset = 'autoinstallssl-cpanel-' . $version . '.zip';
     $zip   = new ZipArchive();
     $zip->open($cdn . '/' . $version . '/' . $asset, ZipArchive::CREATE | ZipArchive::OVERWRITE);
     foreach ($files as $name => $body) {
@@ -57,7 +57,7 @@ $publish = static function (string $cdn, $key, string $version, array $files, ?a
     $zip->close();
     $data = (string)file_get_contents($cdn . '/' . $version . '/' . $asset);
     $json = (string)json_encode($more + [
-        'format' => 1, 'product' => 'sslplugin-cpanel', 'version' => $version, 'released' => '2026-12-10T10:00:00Z', 'notes' => '## ' . $version . "\n- Better.",
+        'format' => 1, 'product' => 'autoinstallssl-cpanel', 'version' => $version, 'released' => '2026-12-10T10:00:00Z', 'notes' => '## ' . $version . "\n- Better.",
         'min_php' => '8.4', 'asset' => $asset, 'size' => strlen($data), 'sha256' => hash('sha256', $data),
         'files' => array_map(static fn (string $b): string => hash('sha256', $b), $listed ?? $files),
     ]);
@@ -102,7 +102,7 @@ return [
 
             return [$json, (string)json_encode(['key' => 'test', 'sig' => base64_encode($sig)])];
         };
-        $good = ['format' => 1, 'product' => 'sslplugin-cpanel', 'version' => '1.2.0', 'asset' => 'sslplugin-cpanel-1.2.0.zip', 'size' => 10, 'sha256' => str_repeat('a', 64),
+        $good = ['format' => 1, 'product' => 'autoinstallssl-cpanel', 'version' => '1.2.0', 'asset' => 'autoinstallssl-cpanel-1.2.0.zip', 'size' => 10, 'sha256' => str_repeat('a', 64),
             'files' => ['VERSION' => str_repeat('b', 64), 'packaging/install.sh' => str_repeat('c', 64), 'src/Autoload.php' => str_repeat('d', 64), 'bin/update.php' => str_repeat('e', 64)]];
         [$json, $sig] = $sign($good);
         $release = Release::verified($json, $sig, [$public]);
@@ -152,7 +152,7 @@ return [
         throws(UpdateException::class, static fn () => Release::verified($json, $sig, [$other], 'sslplugin-directadmin', 'tar.gz', $needed), 'key not trusted');
         foreach ([
             'a ZIP where a tar.gz is expected' => ['asset' => 'sslplugin.zip'],
-            'cPanel plugin signed with the same key' => ['product' => 'sslplugin-cpanel'],
+            'cPanel plugin signed with the same key' => ['product' => 'autoinstallssl-cpanel'],
             'no update script' => ['files' => array_diff_key($good['files'], ['scripts/update.sh' => 1])],
         ] as $what => $change) {
             [$j, $s] = $sign($change + $good);
@@ -198,7 +198,7 @@ return [
         $files = $plugin('1.1.0', $core);
 
         $publish($dir . '/cdn', $key, '1.1.0', $files);
-        file_put_contents($dir . '/cdn/1.1.0/sslplugin-cpanel-1.1.0.zip', 'x', FILE_APPEND);
+        file_put_contents($dir . '/cdn/1.1.0/autoinstallssl-cpanel-1.1.0.zip', 'x', FILE_APPEND);
         $result = $up->install();
         check(!$result['ok'] && str_contains($result['message'], 'not the signed one'), 'changed after signing: ' . $result['message']);
 

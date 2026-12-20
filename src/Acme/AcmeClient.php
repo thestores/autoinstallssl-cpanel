@@ -201,7 +201,7 @@ final class AcmeClient
         if (!self::isUrl($url)) {
             throw new AcmeException('The ACME server gave an address the plugin does not use.');
         }
-        $headers = ['Accept: ' . $accept, 'User-Agent: sslautomation/' . Version::current()];
+        $headers = ['Accept: ' . $accept, 'User-Agent: autoinstallssl/' . Version::current()];
         if ($body !== null) {
             $headers[] = 'Content-Type: application/jose+json';
         }

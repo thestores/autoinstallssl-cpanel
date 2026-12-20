@@ -6,7 +6,7 @@ You need a **certificate token** from your hosting provider. The token says whic
 
 ## Add a certificate
 
-1. In cPanel open **SSL Certificates** in the *Security* section.
+1. In cPanel open **AutoInstall SSL** in the *Security* section.
 2. Choose **Add certificate** and paste your token.
 3. Choose the domain the certificate should protect. If your certificate can cover more names, tick the ones you
    want: the `www.` address, other domains and subdomains of your account. If your order includes wildcard

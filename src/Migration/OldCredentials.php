@@ -17,7 +17,9 @@ use SslPlugin\Gateway\Environment;
  */
 final class OldCredentials
 {
-    public const SETTINGS = '/var/cpanel/autoinstallssl/settings.json';
+    /** where this version's installer sets 3.x's own files aside when it takes its place */
+    public const LEGACY   = '/var/cpanel/autoinstallssl/legacy-3x';
+    public const SETTINGS = self::LEGACY . '/settings.json';
     public const KEYFILE  = '/root/.autoinstallssl.key';
 
     public function __construct(private readonly string $settings = self::SETTINGS, private readonly string $keyFile = self::KEYFILE)

@@ -8,7 +8,7 @@ namespace SslPlugin\Update;
  * A signed release description (release.json), checked before anything else is believed (CP-21).
  *
  * release.json, made and signed by tools/release.js on the release manager's machine:
- *   format 1, product "sslplugin-cpanel", version, released, notes, min_php,
+ *   format 1, product "autoinstallssl-cpanel", version, released, notes, min_php,
  *   asset (the ZIP's file name), size, sha256, files (path in the ZIP -> SHA-256 of the file)
  * release.json.sig: {"key": "<key name>", "sig": "<base64 Ed25519 signature of release.json's exact bytes>"}
  *
@@ -17,7 +17,7 @@ namespace SslPlugin\Update;
  */
 final class Release
 {
-    public const PRODUCT  = 'sslplugin-cpanel';
+    public const PRODUCT  = 'autoinstallssl-cpanel';
     public const FORMAT   = 1;
     public const MAX_SIZE = 50 * 1024 * 1024;
 

@@ -6,7 +6,7 @@ declare(strict_types=1);
 /**
  * The server's scheduler, started by cron as root every few minutes:
  *   runs the account job as each cPanel account in turn, and keeps what the jobs report in the
- *   root-owned overview (/var/cpanel/sslautomation/index.json) for the WHM pages.
+ *   root-owned overview (/var/cpanel/autoinstallssl/index.json) for the WHM pages.
  *
  * Root does no certificate work and opens nothing inside a home directory. Each job runs with the account's
  * own rights, a clean environment and a time limit.
@@ -31,7 +31,7 @@ require dirname(__DIR__) . '/src/Autoload.php';
 
 const SP_PHP     = '/usr/local/cpanel/3rdparty/bin/php';
 const SP_TIMEOUT = 300;
-const SP_STATE   = '/var/cpanel/sslautomation';
+const SP_STATE   = '/var/cpanel/autoinstallssl';
 
 $now  = in_array('--now', $argv, true);
 $only  = '';

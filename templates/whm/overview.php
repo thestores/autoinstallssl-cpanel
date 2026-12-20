@@ -27,7 +27,7 @@ $ago = static function (int $time): string {
 ?>
 <div class="sp-head">
     <div>
-        <h1 class="sp-title">SSL Certificates</h1>
+        <h1 class="sp-title">Certificates</h1>
         <p class="sp-lead">Certificates the accounts on this server manage with the module.</p>
     </div>
     <div class="sp-row">
@@ -55,6 +55,12 @@ $ago = static function (int $time): string {
 
 <?php if ($flash !== null): ?>
 <?= $this->part('notice', $flash) ?>
+<?php endif; ?>
+<?php if (!empty($moveWaits)): ?>
+<div class="sp-notice sp-notice--warning" role="status">
+    <p class="sp-notice__title">The orders of AutoInstall SSL 3.x are not moved yet</p>
+    <p>This version took the place of 3.x on this server. Until its orders are moved, nothing renews or replaces their certificates. <a href="<?= $e($self . '?page=migrate') ?>">Move from 3.x</a></p>
+</div>
 <?php endif; ?>
 <?php if ($sandbox): ?>
 <?= $this->part('notice', ['tone' => 'warning', 'title' => 'Test mode is on', 'text' => 'Tokens are checked against the test environment and certificates are not trusted by browsers. Switch it off in Settings before customers use the module.']) ?>
