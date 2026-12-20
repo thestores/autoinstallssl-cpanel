@@ -17,6 +17,10 @@ declare(strict_types=1);
  *   migrate.php auto              what the install and the daily task start: nothing on a server that never had
  *                                 3.x; otherwise 3.x's API credentials and (once) its test/live mode are taken
  *                                 over, then the same as "run". An order that could not move is tried again daily.
+ *                                 Once every order is done with (not before 7 days, at the latest 90 days after the
+ *                                 first automatic move), the files
+ *                                 3.x left behind are deleted (see Cleanup): each account's ~/.autoinstallssl as the
+ *                                 account, then legacy-3x and 3.x's key file; the daily task does nothing after that.
  *
  * For a 3.x order with no token kept, root reads the token by the order number with the reseller API credentials,
  * and hands it to the account only when the order's domain belongs to that account and its website on this server
@@ -26,6 +30,7 @@ declare(strict_types=1);
 use SslPlugin\Config;
 use SslPlugin\Gateway\Credentials;
 use SslPlugin\Gateway\CurlTransport;
+use SslPlugin\Migration\Cleanup;
 use SslPlugin\Migration\OldCredentials;
 use SslPlugin\Migration\OldStore;
 use SslPlugin\Migration\OrderToken;
@@ -56,6 +61,11 @@ if ($auto) {
     }
     $old3x = new OldCredentials();
     $old3x->takeInto();
+    // the first automatic move: 3.x's files go at the latest Cleanup::WAIT after it
+    if (!is_file(OldCredentials::LEGACY . '/.since')) {
+        @file_put_contents(OldCredentials::LEGACY . '/.since', gmdate('c') . "\n");
+        @chmod(OldCredentials::LEGACY . '/.since', 0600);
+    }
     // 3.x's mode, once: a server whose 3.x worked in test mode goes on in test mode; later the setting is the admin's
     $taken = OldCredentials::LEGACY . '/.mode-taken';
     if (!is_file($taken)) {
@@ -318,6 +328,45 @@ $state['finished_at'] = time();
 $write($state);
 if ($action === 'run') {
     LogBook::server('info', 'Moved from AutoInstall SSL 3.x: ' . $moved . ' order' . ($moved === 1 ? '' : 's') . '.');
+}
+// the files 3.x left behind go once nothing more can come from them (automatic runs over every account only)
+$since = (int)@filemtime(OldCredentials::LEGACY . '/.since');
+if ($auto && $only === '' && Cleanup::due($state, $since, time(), (new OldCredentials())->allTaken())) {
+    $left = 0;
+    foreach (glob('/var/cpanel/users/*') ?: [] as $file) {
+        $user    = basename($file);
+        $account = preg_match('/^[a-z0-9][a-z0-9_.-]{0,31}$/', $user) === 1 && $user !== 'system' ? posix_getpwnam($user) : false;
+        if ($account === false || (int)$account['uid'] === 0 || !is_dir((string)$account['dir']) || !(new OldStore((string)$account['dir']))->hasFolder()) {
+            continue;
+        }
+        $env = ['PATH' => '/usr/local/cpanel/3rdparty/bin:/usr/local/bin:/usr/bin:/bin', 'HOME' => (string)$account['dir'], 'USER' => $user, 'LOGNAME' => $user, 'LANG' => 'C'];
+        [$done] = $runAs($user, $env, 'migrate:clean', null);
+        if (!is_array($done) || ($done['removed'] ?? false) !== true) {
+            $left++;
+        }
+    }
+    if ($left === 0) {
+        // root's own files only: never follows a link
+        $wipe = static function (string $dir) use (&$wipe): void {
+            foreach (scandir($dir) ?: [] as $name) {
+                if ($name === '.' || $name === '..') {
+                    continue;
+                }
+                $path = $dir . '/' . $name;
+                is_dir($path) && !is_link($path) ? $wipe($path) : @unlink($path);
+            }
+            @rmdir($dir);
+        };
+        if (is_dir(OldCredentials::LEGACY) && !is_link(OldCredentials::LEGACY)) {
+            $wipe(OldCredentials::LEGACY);
+        }
+        if (is_file(OldCredentials::KEYFILE) && !is_link(OldCredentials::KEYFILE)) {
+            @unlink(OldCredentials::KEYFILE);
+        }
+        $state['cleaned_at'] = time();
+        $write($state);
+        LogBook::server('info', 'The files AutoInstall SSL 3.x left behind were deleted: its orders are moved or done with.');
+    }
 }
 flock($lock, LOCK_UN);
 flock($mine, LOCK_UN);

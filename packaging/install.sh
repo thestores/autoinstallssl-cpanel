@@ -18,7 +18,8 @@ LEGACY=$STATE/legacy-3x
 # the move of its orders needs (its settings with the API credentials, its notes) is set aside in $LEGACY, its
 # program, pages, icon, WHM page, tasks and relay go. The accounts' own lists (~/.autoinstallssl) and the key
 # of its saved credentials (/root/.autoinstallssl.key) stay where they are: WHM > AutoInstall SSL > Move from
-# 3.x reads them. Its databases of versions up to 3.6.6 are left alone.
+# 3.x reads them, and the daily move deletes them with legacy-3x once it is over (src/Migration/Cleanup.php).
+# Its databases of versions up to 3.6.6 are left alone.
 # 3.x's relay folder carries its seller's name (kept out of this file in one piece: the pages stay white-label)
 ADMIN3X="/usr/local/cpanel/bin/admin/The""SSL""Store"
 is_3x() { [ -f "$1/plugin_version.php" ] || [ -f "$1/validatetoken.live.php" ]; }

@@ -10,6 +10,7 @@ use SslPlugin\Gateway\Credentials;
 use SslPlugin\Gateway\Environment;
 use SslPlugin\Gateway\HttpResponse;
 use SslPlugin\Gateway\Token;
+use SslPlugin\Migration\Cleanup;
 use SslPlugin\Migration\Mover;
 use SslPlugin\Migration\OldCredentials;
 use SslPlugin\Migration\OldStore;
@@ -241,12 +242,55 @@ return [
         (new Credentials())->with(Environment::PRODUCTION, ['code' => 'MINE', 'key' => 'my-own-key-123'])->save($dir . '/credentials.json');
         same(Environment::SANDBOX, $old->mode(), '3.x worked in test mode');
         same('', (new OldCredentials($dir . '/none.json', $dir . '/key'))->mode(), 'no settings, no mode');
+        same(false, $old->allTaken($dir . '/credentials.json'), 'the test pair is not saved here yet');
         same([Environment::SANDBOX], $old->takeInto($dir . '/credentials.json'));
+        same(true, $old->allTaken($dir . '/credentials.json'), 'every readable 3.x pair is saved here now');
         $now = Credentials::load($dir . '/credentials.json');
         same('MINE', $now->pair(Environment::PRODUCTION)['code'], 'a saved pair is never replaced');
         same('TEST1', $now->pair(Environment::SANDBOX)['code']);
         same([], $old->takeInto($dir . '/credentials.json'), 'nothing left to take');
 
         same([], (new OldCredentials($dir . '/settings.json', $dir . '/missing'))->pairs(), 'no key file: nothing readable');
+    },
+    'migrate: 3.x files go once every order is done with, or after the wait' => static function (): void {
+        $now  = 2_000_000_000;
+        $done = ['accounts' => ['a' => ['error' => '', 'rows' => [['state' => 'moved'], ['state' => 'ended']]], 'b' => ['error' => '', 'rows' => [['state' => 'replaced'], ['state' => 'gone'], ['state' => 'not_used']]]]];
+        same(true, Cleanup::due($done, $now - Cleanup::SETTLE, $now, true), 'all done with');
+        same(false, Cleanup::due($done, $now - 86400, $now, true), 'never sooner than a week after the first automatic move');
+        same(false, Cleanup::due($done, $now - Cleanup::SETTLE, $now, false), 'never before the credentials are saved here');
+        same(false, Cleanup::due($done, 0, $now, true), 'never before the first automatic move');
+        foreach (['movable', 'no_token', 'failed'] as $open) {
+            $wait = $done;
+            $wait['accounts']['b']['rows'][] = ['state' => $open];
+            same(false, Cleanup::due($wait, $now - Cleanup::SETTLE, $now, true), $open . ' keeps the files');
+            same(true, Cleanup::due($wait, $now - Cleanup::WAIT, $now, true), $open . ': after the wait they go anyway');
+        }
+        $skipped = $done;
+        $skipped['accounts']['c'] = ['error' => '', 'skipped' => 'suspended', 'rows' => []];
+        same(false, Cleanup::due($skipped, $now - Cleanup::SETTLE, $now, true), 'a suspended account was not looked at');
+        $broken = $done;
+        $broken['accounts']['c'] = ['error' => 'no result', 'rows' => []];
+        same(false, Cleanup::due($broken, $now - Cleanup::SETTLE, $now, true), 'an account gave no result');
+    },
+    'migrate: an account\'s 3.x folder is deleted without following links' => static function (): void {
+        $home = sys_get_temp_dir() . '/sslplugin-oldhome-' . bin2hex(random_bytes(5));
+        $keep = $home . '-outside';
+        mkdir($home . '/.autoinstallssl/sub', 0700, true);
+        check((new OldStore($home))->hasFolder(), 'the folder is seen');
+        mkdir($keep, 0700);
+        file_put_contents($keep . '/precious', 'x');
+        file_put_contents($home . '/.autoinstallssl/subscriptions.json', '{}');
+        file_put_contents($home . '/.autoinstallssl/sub/log', 'x');
+        symlink($keep, $home . '/.autoinstallssl/link');
+        same(true, (new OldStore($home))->remove());
+        check(!file_exists($home . '/.autoinstallssl'), 'the folder is gone');
+        check(is_file($keep . '/precious'), 'a linked folder is left alone');
+        check(!(new OldStore($home))->hasFolder(), 'no folder seen');
+        same(true, (new OldStore($home))->remove(), 'nothing there: nothing to do');
+        mkdir($home . '/real', 0700);
+        file_put_contents($home . '/real/subscriptions.json', '{}');
+        symlink($home . '/real', $home . '/.autoinstallssl');
+        same(true, (new OldStore($home))->remove());
+        check(!is_link($home . '/.autoinstallssl') && is_file($home . '/real/subscriptions.json'), 'a linked 3.x folder: only the link goes');
     },
 ];
