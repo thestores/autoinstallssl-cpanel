@@ -9,6 +9,8 @@ versions installed with `packaging/install.sh`.
   below were the development versions of this plugin.
 - New: the certificate page says when an ordered name is not in the installed certificate (the authority left it
   out, usually a www name with no address record) and how to get it back with Replace now.
+- The same warning or error is written to the Activity screen once in six hours instead of at every background
+  run.
 - New: an order cancelled while its certificate was still on its way now sends the account owner one e-mail
   that no certificate will come from it (until now only a cancelled order with an installed certificate did).
 
