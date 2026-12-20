@@ -3,7 +3,10 @@
 Short public list. 0.41.0 is the first signed release package (self-update); earlier versions were development
 versions installed with `packaging/install.sh`.
 
-## 0.45.0 – not released yet
+## 4.0.0 – not released yet
+- AutoInstall SSL continues from its 3.x versions: 4.0.0 is the next version after 3.8.1 and replaces 3.x on the
+  server (installed over it, its orders moved), so 3.x installs get it as an ordinary update. The 0.x versions
+  below were the development versions of this plugin.
 - New: an order cancelled while its certificate was still on its way now sends the account owner one e-mail
   that no certificate will come from it (until now only a cancelled order with an installed certificate did).
 
