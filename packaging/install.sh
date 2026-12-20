@@ -98,7 +98,7 @@ for OLD in sslplugin sslautomation; do
         "/usr/local/cpanel/whostmgr/docroot/addon_plugins/$OLD.png" "/var/cpanel/perl/Cpanel/SSL/Auto/Provider/$OLDMOD.pm"
     rm -rf "/usr/local/cpanel/bin/admin/$OLDMOD" "/usr/local/cpanel/whostmgr/docroot/cgi/$OLD"
     # AutoSSL keeps working with the same ACME subscription under the provider's new name
-    if grep -q "\"provider\" *: *\"$OLDMOD\"" /var/cpanel/autossl.json 2>/dev/null; then
+    if grep -q "\"$OLDMOD\"" /var/cpanel/autossl.json 2>/dev/null; then
         sed -i "s/\"$OLDMOD\"/\"AutoInstallSsl\"/g" /var/cpanel/autossl.json
     fi
     # packages that had the old feature switched on or off keep that choice under the new name
