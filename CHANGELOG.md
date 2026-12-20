@@ -7,6 +7,8 @@ versions installed with `packaging/install.sh`.
 - AutoInstall SSL continues from its 3.x versions: 4.0.0 is the next version after 3.8.1 and replaces 3.x on the
   server (installed over it, its orders moved), so 3.x installs get it as an ordinary update. The 0.x versions
   below were the development versions of this plugin.
+- New: once the move from 3.x is over, the daily task deletes the files 3.x left behind (each account's 3.x list,
+  its saved settings and key file): not before 7 days after the first automatic move, at the latest after 90 days.
 - New: the certificate page says when an ordered name is not in the installed certificate (the authority left it
   out, usually a www name with no address record) and how to get it back with Replace now.
 - The same warning or error is written to the Activity screen once in six hours instead of at every background

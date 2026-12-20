@@ -60,6 +60,19 @@ final class OldCredentials
         };
     }
 
+    /** Every pair 3.x kept that can be read is saved here too: its settings and key file are no longer needed */
+    public function allTaken(string $file = Credentials::FILE): bool
+    {
+        $now = Credentials::load($file);
+        foreach (array_keys($this->pairs()) as $mode) {
+            if ($now->pair($mode) === null) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /**
      * @return list<string> the environments a pair was taken over for
      */

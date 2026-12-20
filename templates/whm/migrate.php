@@ -10,6 +10,7 @@
  * @var bool $running  a look or a move is going on
  * @var string $action  look|run: what was done last
  * @var int $finishedAt
+ * @var int $cleanedAt  when the files 3.x left behind were deleted (0: not yet)
  * @var bool $canTake  3.x has credentials for a mode that has none here
  * @var bool $missing  no reseller API credentials saved here at all
  */
@@ -54,6 +55,11 @@ $label = ['movable' => 'Ready', 'moved' => 'Moved', 'replaced' => 'Replaced', 'e
 <?php endif; ?>
 <?php if ($finishedAt > 0): ?>
         <p class="sp-help"><?= $action === 'run' ? 'Last move' : 'Last look' ?>: <?= $e(gmdate('j M Y, H:i', $finishedAt)) ?> UTC &middot; <?= (int)$counts['moved'] ?> moved, <?= (int)$counts['movable'] ?> ready, <?= (int)$counts['other'] ?> other.</p>
+<?php endif; ?>
+<?php if (($cleanedAt ?? 0) > 0): ?>
+        <p class="sp-help">The files AutoInstall SSL 3.x left behind were deleted on <?= $e(gmdate('j M Y', $cleanedAt)) ?>: every order was moved or done with.</p>
+<?php else: ?>
+        <p class="sp-help">Once every order is moved or done with (not before 7 days, and at the latest 90 days after the first automatic move), the daily task deletes the files 3.x left behind (each account's 3.x list, its saved settings and key file).</p>
 <?php endif; ?>
     </div>
 </div>

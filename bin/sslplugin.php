@@ -22,6 +22,7 @@ ini_set('serialize_precision', '-1'); // amounts print as 41.73, not 41.72999999
  *                                               --sites: also check that the websites of the certificates still exist
  *   sslplugin.php migrate:look                  the orders of AutoInstall SSL 3.x in this account and whether each can move
  *   sslplugin.php migrate:run [ORDER]           move them (or one) over to this plugin (started by bin/migrate.php)
+ *   sslplugin.php migrate:clean                 delete 3.x's folder in this account (started by bin/migrate.php)
  *
  * SSLPLUGIN_ENV=sandbox switches TheSSLStore tokens to the sandbox Gateway.
  */
@@ -220,6 +221,16 @@ try {
             echo json_encode(['rows' => $rows], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), "\n";
             exit(0);
 
+        case 'migrate:clean':
+            // started by bin/migrate.php once every 3.x order is moved or done with: 3.x's folder goes
+            if (posix_geteuid() === 0) {
+                fwrite(STDERR, "Account work never runs as root.\n");
+                exit(2);
+            }
+            $home = (string)(posix_getpwuid(posix_geteuid())['dir'] ?? '');
+            echo json_encode(['removed' => $home !== '' && (new \SslPlugin\Migration\OldStore($home))->remove()]), "\n";
+            exit(0);
+
         case 'reissue:run':
             if (posix_geteuid() === 0) {
                 fwrite(STDERR, "Account work never runs as root.\n");
@@ -232,7 +243,7 @@ try {
             exit(0);
 
         default:
-            fwrite(STDERR, "Commands: version, token:info, gateway:details, token:redeem (token on standard input), store:list, store:remove, key:new, key:cleanup, reissue:run, job:run, migrate:look, migrate:run\n");
+            fwrite(STDERR, "Commands: version, token:info, gateway:details, token:redeem (token on standard input), store:list, store:remove, key:new, key:cleanup, reissue:run, job:run, migrate:look, migrate:run, migrate:clean\n");
             exit($command === 'help' ? 0 : 2);
     }
 } catch (InvalidTokenException $e) {

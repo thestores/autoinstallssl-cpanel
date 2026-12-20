@@ -28,7 +28,8 @@ Installing this version on a server with 3.x:
   place under the same names (the feature *AutoInstall SSL* keeps the choices made in Feature Manager);
 - sets 3.x's own files aside in `/var/cpanel/autoinstallssl/legacy-3x/` (root only): its settings with the
   reseller API credentials, and its notes. The key of those credentials (`/root/.autoinstallssl.key`) and each
-  account's order list (`~/.autoinstallssl/`) stay where they are. Databases of versions up to 3.6.6 are left alone;
+  account's order list (`~/.autoinstallssl/`) stay where they are until the move is over (see below). Databases of
+  versions up to 3.6.6 are left alone;
 - installs nothing on any website and changes no certificate.
 
 From that moment 3.x's tasks no longer run, so **the install starts the move of its orders by itself**, in the
@@ -50,6 +51,14 @@ wait. *WHM → AutoInstall SSL → Move from 3.x* shows every order and lets you
   the website) the page says why, and the customer adds the token on the AutoInstall SSL page.
 - **Take over the credentials** copies 3.x's reseller API credentials (3.8.x keeps them encrypted) for a mode
   that has none here; credentials saved here are never replaced.
+
+**When the move is over, the files 3.x left behind are deleted** by the daily task: each account's
+`~/.autoinstallssl/` (deleted as the account), `/var/cpanel/autoinstallssl/legacy-3x/` and
+`/root/.autoinstallssl.key`. That happens once every 3.x order is moved or done with (replaced by 3.x itself, ended,
+domain gone, website using another certificate), and only after 3.x's reseller API credentials are saved here. It is
+never sooner than 7 days after the first automatic move, so a moved order can still be compared with 3.x's record,
+and at the latest after 90 days, even if some orders could never move (their customers add the token on the page).
+The Move from 3.x page shows the date; after it the daily task does nothing.
 
 The move runs in the background with each account's own rights, never at the same time as the scheduler. From
 the command line: `migrate.php look|run [--only=<user>]` in `/usr/local/cpanel/3rdparty/autoinstallssl/bin/`.

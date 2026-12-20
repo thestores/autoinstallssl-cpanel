@@ -25,6 +25,14 @@ final class OldStore
         return rtrim($this->home, '/') . '/' . self::FOLDER . '/' . self::FILE;
     }
 
+    /** 3.x's folder is there, with or without an order list (3.x made it on the first page visit) */
+    public function hasFolder(): bool
+    {
+        $dir = rtrim($this->home, '/') . '/' . self::FOLDER;
+
+        return is_dir($dir) || is_link($dir);
+    }
+
     public function exists(): bool
     {
         return is_file($this->path()) && !is_link($this->path()) && !is_link(dirname($this->path()));
@@ -82,6 +90,37 @@ final class OldStore
         fclose($fh);
 
         return $ok;
+    }
+
+    /**
+     * Deletes the whole 3.x folder of this account (its order list, notes, log and page key), once every order is
+     * moved or done with. Runs as the account; a link is removed as a link, never followed.
+     */
+    public function remove(): bool
+    {
+        $dir = rtrim($this->home, '/') . '/' . self::FOLDER;
+        if (is_link($dir)) {
+            return @unlink($dir);
+        }
+
+        return !is_dir($dir) || self::wipe($dir);
+    }
+
+    private static function wipe(string $dir): bool
+    {
+        foreach (scandir($dir) ?: [] as $name) {
+            if ($name === '.' || $name === '..') {
+                continue;
+            }
+            $path = $dir . '/' . $name;
+            if (is_dir($path) && !is_link($path)) {
+                self::wipe($path);
+            } else {
+                @unlink($path);
+            }
+        }
+
+        return @rmdir($dir);
     }
 
     /** @return array<string,array<string,mixed>> */

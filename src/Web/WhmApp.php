@@ -281,6 +281,7 @@ final class WhmApp
             'running'    => ($state['running'] ?? false) === true && time() - (int)($state['started_at'] ?? 0) < 3600,
             'action'     => (string)($state['action'] ?? ''),
             'finishedAt' => (int)($state['finished_at'] ?? 0),
+            'cleanedAt'  => (int)($state['cleaned_at'] ?? 0),
             'canTake'    => array_values(array_filter($oldPairs, static fn (string $mode): bool => $credentials->pair($mode) === null)) !== [],
             'missing'    => $credentials->pair(Environment::PRODUCTION) === null && $credentials->pair(Environment::SANDBOX) === null,
         ]);
