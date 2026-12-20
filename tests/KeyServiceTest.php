@@ -87,7 +87,9 @@ return [
         file_put_contents($conf, "[req]\ndistinguished_name=dn\n[dn]\n");
         $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]);
         openssl_pkey_export($key, $pem);
-        openssl_x509_export(openssl_csr_sign(openssl_csr_new(['commonName' => 'example.tld'], $key, ['config' => $conf]), null, $key, 30, ['config' => $conf]), $cert);
+        // the digest is named: a server whose OpenSSL refuses SHA-1 (RHEL 9 and its kin) cannot sign with the default
+        $options = ['config' => $conf, 'digest_alg' => 'sha256'];
+        openssl_x509_export(openssl_csr_sign(openssl_csr_new(['commonName' => 'example.tld'], $key, $options), null, $key, 30, $options), $cert);
         $modulus = bin2hex(openssl_pkey_get_details($key)['rsa']['n']);
         $list    = array_map(static fn (int $n): array => ['id' => 'k' . $n, 'modulus' => str_pad(dechex($n), 512, 'a', STR_PAD_LEFT)], range(1, 100));
         $list[89] = ['id' => 'the-one', 'modulus' => strtoupper($modulus)];
