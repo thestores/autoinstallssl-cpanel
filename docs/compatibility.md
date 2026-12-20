@@ -9,10 +9,10 @@ certificates; no production server has run it yet.
 | --- | --- |
 | cPanel & WHM 138, AlmaLinux 9, cPanel's PHP 8.4 | Tried |
 | cPanel & WHM 134 LTS, the lowest version supported | Tried (2026-12-19): signed package installs (11.134.0.94, AlmaLinux 9); on a licensed 11.134.0.95 (Ubuntu 22.04) the customer pages in Jupiter (134 has no Meridian), the WHM page, the background job and a certificate ordered, proven by file, issued and installed. Plugin PHP 8.4.29 as on 138 |
-| cPanel & WHM older than 134 | Not supported: those servers keep AutoInstall SSL 3.x |
+| cPanel & WHM older than 134 | Not supported: this version does not install there; such servers can only keep AutoInstall SSL 3.x, which gets no further updates |
 | CloudLinux OS 9 with CageFS on for the accounts | Tried (2026-12-19, cPanel 138): pages in Jupiter and Meridian, the background job, a certificate ordered, proven by file, issued and installed. The pages and the job run outside the account's cage, so nothing has to be added to CageFS |
 | Ubuntu 22.04 (cPanel 134 LTS) | Tried (2026-12-19): install script, pages, WHM page, job, AutoSSL provider listed, alert mail through the server's mail program, a certificate issued and installed |
-| Ubuntu 24.04 | Not tried |
+| Ubuntu 24.04 (cPanel 134 LTS) | Tried (2026-12-20): signed package, pages in Jupiter, WHM page, job, AutoSSL provider listed, a certificate ordered, proven by file, issued and installed |
 | Jupiter theme | Tried |
 | Meridian theme | Tried: icon and pages work, in a page of their own with Meridian's fonts and a way back to cPanel. cPanel 138 gives third-party pages no Meridian frame (its extensions are cards only) |
 | Apache | Tried |
@@ -61,6 +61,7 @@ certificates; no production server has run it yet.
 | Update from inside WHM: install, refusals, automatic undo, going back | Tried with a test release and test key |
 | Move from AutoInstall SSL 3.8.1: an order placed, issued and installed by 3.x, moved without a reinstall | Tried (TheSSLStore sandbox, account with 94 keys) |
 | Move from 3.x, order with no saved token: token read by order number (reseller credentials), served-certificate check | Tried (TheSSLStore sandbox) |
+| Update from a working AutoInstall SSL 3.8.1 (installed from its package, an order issued and installed by 3.x): this version installed over it | Tried (2026-12-20, TheSSLStore sandbox): 3.x program, pages and tasks removed, credentials taken over, the order moved by itself seconds after the install, the same certificate stays on the website |
 
 ## Not there yet
 
