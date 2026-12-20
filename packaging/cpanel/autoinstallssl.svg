@@ -1,7 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="6 6 142.3 142.3" width="48" height="48">
-  <title>AutoInstall SSL</title>
-  <path d="M134.76 70.84A57.96 57.96 0 0 0 26.46 49.05M19.54 83.46A57.96 57.96 0 0 0 127.84 105.25" fill="none" stroke="#1B2438" stroke-width="10.39" stroke-linecap="round"/>
-  <path d="M17.57 42.83L17.91 62.61L36.66 58.99zM136.73 111.47L136.39 91.69L117.64 95.31z" fill="#1B2438" stroke="#1B2438" stroke-width="5.45" stroke-linejoin="round"/>
-  <path d="M63.89 68.76V58.53A13.26 13.26 0 0 1 90.41 58.53V68.76" fill="none" stroke="#1B2438" stroke-width="9.65"/>
-  <path d="M59.66 67.37h34.98a9.61 9.61 0 0 1 9.61 9.61v24.07a9.61 9.61 0 0 1 -9.61 9.61h-34.98a9.61 9.61 0 0 1 -9.61 -9.61v-24.07a9.61 9.61 0 0 1 9.61 -9.61zM61.65 77.59h30.99a1.39 1.39 0 0 1 1.39 1.39v20.09a1.39 1.39 0 0 1 -1.39 1.39h-30.99a1.39 1.39 0 0 1 -1.39 -1.39v-20.09a1.39 1.39 0 0 1 1.39 -1.39z" fill="#1B2438" fill-rule="evenodd"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <g transform="translate(-2.112 -2.112) scale(0.3385)">
+    <path d="M134.76 70.84A57.96 57.96 0 0 0 26.46 49.05M19.54 83.46A57.96 57.96 0 0 0 127.84 105.25" fill="none" stroke="#1B2438" stroke-width="10.39" stroke-linecap="round"/>
+    <path d="M17.57 42.83L17.91 62.61L36.66 58.99zM136.73 111.47L136.39 91.69L117.64 95.31z" fill="#1B2438" stroke="#1B2438" stroke-width="5.45" stroke-linejoin="round"/>
+    <path d="M63.89 68.76V58.53A13.26 13.26 0 0 1 90.41 58.53V68.76" fill="none" stroke="#1B2438" stroke-width="9.65"/>
+    <path d="M59.66 67.37h34.98a9.61 9.61 0 0 1 9.61 9.61v24.07a9.61 9.61 0 0 1 -9.61 9.61h-34.98a9.61 9.61 0 0 1 -9.61 -9.61v-24.07a9.61 9.61 0 0 1 9.61 -9.61zM61.65 77.59h30.99a1.39 1.39 0 0 1 1.39 1.39v20.09a1.39 1.39 0 0 1 -1.39 1.39h-30.99a1.39 1.39 0 0 1 -1.39 -1.39v-20.09a1.39 1.39 0 0 1 1.39 -1.39z" fill="#1B2438" fill-rule="evenodd"/>
+  </g>
 </svg>
