@@ -113,12 +113,12 @@ $lookup = $header !== null ? new OrderToken(new CurlTransport(), $environment, $
  * @param array<string,string>|null $tokens
  * @return array{0:mixed,1:string} the decoded report, and why there is none
  */
-$runAs = static function (string $user, array $env, string $command, ?array $tokens) use ($runUser): array {
+$runAs = static function (string $user, array $env, string $command, ?array $tokens, string $order = '') use ($runUser): array {
     if ($tokens !== null) {
         $env['SSLPLUGIN_TOKENS_ON_STDIN'] = '1';
     }
     $process = proc_open(
-        [$runUser, '-u', $user, '--', SP_PHP, __DIR__ . '/sslplugin.php', $command],
+        array_merge([$runUser, '-u', $user, '--', SP_PHP, __DIR__ . '/sslplugin.php', $command], $order !== '' ? [$order] : []),
         [0 => $tokens !== null ? ['pipe', 'r'] : ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes,
         '/',
@@ -214,6 +214,45 @@ foreach (glob('/var/cpanel/users/*') ?: [] as $file) {
         } else {
             [$report, $why] = $runAs($user, $env, $action === 'look' ? 'migrate:look' : 'migrate:run', $action === 'run' && $tokens !== [] ? $tokens : null);
         }
+    }
+    // a saved token the service refused comes back as "no token" from the run: read those by order number too
+    // and run once more for them only
+    if ($why === '' && $action === 'run' && $lookup !== null && is_array($report['rows'] ?? null)) {
+        $again = [];
+        foreach ($report['rows'] as $row) {
+            $order  = (string)($row['order'] ?? '');
+            $domain = strtolower((string)($row['domain'] ?? ''));
+            if (($row['state'] ?? '') !== 'no_token' || $order === '' || isset($tokens[$order]) || isset($notes[$order])) {
+                continue;
+            }
+            if (($owners[$domain] ?? '') !== $user) {
+                $notes[$order] = 'The website of this order is not one of this account, so its token was not read by the order number.';
+                continue;
+            }
+            $found = $lookup->verified($order, $domain);
+            if ($found instanceof \SslPlugin\Gateway\Token) {
+                $again[$order] = $found->value();
+            } else {
+                $notes[$order] = $found;
+            }
+        }
+        $byOrder = [];
+        foreach ($again as $order => $value) {
+            // only that order: the others were tried once already
+            [$second, $whyAgain] = $runAs($user, $env, 'migrate:run', [$order => $value], (string)$order);
+            foreach ($whyAgain === '' && is_array($second['rows'] ?? null) ? $second['rows'] : [] as $row) {
+                $byOrder[(string)($row['order'] ?? '')] = $row;
+            }
+        }
+        if ($byOrder !== []) {
+            foreach ($report['rows'] as $i => $row) {
+                $order = (string)($row['order'] ?? '');
+                if (isset($again[$order], $byOrder[$order])) {
+                    $report['rows'][$i] = $byOrder[$order];
+                }
+            }
+        }
+        unset($again);
     }
     if (is_array($report ?? null) && is_array($report['rows'] ?? null)) {
         foreach ($report['rows'] as $i => $row) {
