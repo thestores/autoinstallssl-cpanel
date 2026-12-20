@@ -80,7 +80,7 @@ $mover = static function (string $dir, FakeUapi $uapi, FakeTransport $transport)
     $sites  = new AccountDomains($uapi);
 
     return [new Mover(new OldStore($dir), $store, $client, new Redeemer($client, new Environment(Environment::SANDBOX), $store),
-        new Installer($client, $store, new KeyService($uapi), $sites, new SiteCertificates($uapi)), $sites, new SiteCertificates($uapi)), $store];
+        new Installer($client, $store, new KeyService($uapi), $sites, new SiteCertificates($uapi)), $sites, new SiteCertificates($uapi), new KeyService($uapi)), $store];
 };
 
 return [
@@ -125,6 +125,32 @@ return [
         check(str_starts_with($rows['459718']['reissue_error_message'], Mover::MARK), '3.x shows why');
         same($row(['store_order_id' => '459000', 'status' => 2]), $rows['459000'], 'the other row is untouched');
         same('moved', $m->look()[0]['state'], 'and it is not moved twice');
+    },
+    'migrate: a row 3.x rewrote at install (no key ID left) still moves, with the key found in cPanel made our own' => static function () use ($home, $cpanel, $mover, $row, $theirs, $issued, $files): void {
+        $plain = $row();
+        unset($plain['key_id']);
+        $dir  = $home(['459718' => $plain]);
+        $uapi = $cpanel($dir, $theirs['cert']);
+        [$m, $store] = $mover($dir, $uapi, new FakeTransport([$issued, $files, $files]));
+        $result = $m->move('459718');
+        same('moved', $result['state'], $result['text']);
+        $record = $store->read()->get($result['record']);
+        same('3x-key', $record->keyId, 'found by matching the certificate');
+        check(in_array('3x-key', $record->ownKeyIds, true), 'and our own');
+        same(0, $uapi->state['installs']);
+    },
+    'migrate: the key is found among all of the account\'s keys, not only the first 60' => static function () use ($home, $cpanel, $mover, $row, $theirs, $issued, $files): void {
+        $plain = $row();
+        unset($plain['key_id']);
+        $dir  = $home(['459718' => $plain]);
+        $uapi = $cpanel($dir, $theirs['cert']);
+        $many = array_map(static fn (int $n): array => ['id' => 'other-' . $n], range(1, 80));
+        $uapi = new FakeUapi(['SSL::list_keys' => array_merge($many, [['id' => '3x-key']])] + (new ReflectionProperty(FakeUapi::class, 'answers'))->getValue($uapi));
+        $uapi->state = new ArrayObject(['served' => $theirs['cert'], 'installs' => 0]);
+        [$m, $store] = $mover($dir, $uapi, new FakeTransport([$issued, $files, $files]));
+        $result = $m->move('459718');
+        same('moved', $result['state'], $result['text']);
+        same('3x-key', $store->read()->get($result['record'])->keyId);
     },
     'migrate: an order whose website uses another certificate now is not moved' => static function () use ($home, $cpanel, $mover, $row, $other, $issued, $files): void {
         $dir  = $home(['459718' => $row()]);

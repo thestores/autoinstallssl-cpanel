@@ -201,6 +201,7 @@ try {
                 new Installer($client, $files, $keys, $sites, new SiteCertificates($uapi)),
                 $sites,
                 new SiteCertificates($uapi),
+                $keys,
             );
             $rows = $command === 'migrate:look' ? $mover->look() : (isset($argv[2]) ? [$mover->move((string)$argv[2])] : $mover->moveAll());
             echo json_encode(['rows' => $rows], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), "\n";
