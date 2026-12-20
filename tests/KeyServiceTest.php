@@ -82,4 +82,34 @@ return [
         same('First. Second.', $e->getMessage());
         throws(UapiException::class, static fn () => UapiException::unwrap('M::f', null));
     },
+    'findKeyFor: every key is compared by its public part, only the fitting one is opened' => static function (): void {
+        $conf = tempnam(sys_get_temp_dir(), 'spk');
+        file_put_contents($conf, "[req]\ndistinguished_name=dn\n[dn]\n");
+        $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]);
+        openssl_pkey_export($key, $pem);
+        openssl_x509_export(openssl_csr_sign(openssl_csr_new(['commonName' => 'example.tld'], $key, ['config' => $conf]), null, $key, 30, ['config' => $conf]), $cert);
+        $modulus = bin2hex(openssl_pkey_get_details($key)['rsa']['n']);
+        $list    = array_map(static fn (int $n): array => ['id' => 'k' . $n, 'modulus' => str_pad(dechex($n), 512, 'a', STR_PAD_LEFT)], range(1, 100));
+        $list[89] = ['id' => 'the-one', 'modulus' => strtoupper($modulus)];
+        $opened  = new ArrayObject();
+        $uapi    = new FakeUapi([
+            'SSL::list_keys' => $list,
+            'SSL::show_key'  => static function (array $a) use ($opened, $pem): array {
+                $opened[] = $a['id'];
+
+                return ['key' => $a['id'] === 'the-one' ? $pem : ''];
+            },
+        ]);
+        $found = (new SslPlugin\Cpanel\KeyService($uapi))->findKeyFor([$cert]);
+        same('the-one', $found['id'] ?? null, 'found beyond the first 60');
+        same(['the-one'], $opened->getArrayCopy(), 'no other key was opened');
+
+        $none = (new SslPlugin\Cpanel\KeyService(new FakeUapi(['SSL::list_keys' => array_slice($list, 0, 3), 'SSL::show_key' => static function () use ($opened): array {
+            $opened[] = 'x';
+
+            return ['key' => ''];
+        }])))->findKeyFor([$cert]);
+        same(null, $none);
+        same(1, count($opened), 'keys whose public part does not fit are not opened either');
+    },
 ];

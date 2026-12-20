@@ -7,6 +7,8 @@ versions installed with `packaging/install.sh`.
 - New: *WHM → SSL Automation → Move from 3.x* moves the orders of AutoInstall SSL 3.x over with the tokens it saved:
   no customer is asked for anything, nothing is reissued and every website keeps its certificate; the old plugin
   then leaves the order alone. Its reseller API credentials can be taken over too.
+- The private key of a certificate added by token is found among all of the account's keys (it was only looked
+  for among 60), and faster: keys are compared by their public part, only the fitting one is opened.
 - Logs and printouts never carry what the seller charged for an order (total, tax, prices), whatever the
   Gateway's answer holds.
 - OV / EV: while the order waits, the certificate page says whether the organisation is confirmed yet (TheSSLStore
