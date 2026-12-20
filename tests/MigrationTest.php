@@ -239,6 +239,8 @@ return [
         same(['code' => 'TEST1', 'key' => 'test-secret-key-1'], $old->pairs()[Environment::SANDBOX] ?? null, 'decrypted as 3.x does');
 
         (new Credentials())->with(Environment::PRODUCTION, ['code' => 'MINE', 'key' => 'my-own-key-123'])->save($dir . '/credentials.json');
+        same(Environment::SANDBOX, $old->mode(), '3.x worked in test mode');
+        same('', (new OldCredentials($dir . '/none.json', $dir . '/key'))->mode(), 'no settings, no mode');
         same([Environment::SANDBOX], $old->takeInto($dir . '/credentials.json'));
         $now = Credentials::load($dir . '/credentials.json');
         same('MINE', $now->pair(Environment::PRODUCTION)['code'], 'a saved pair is never replaced');

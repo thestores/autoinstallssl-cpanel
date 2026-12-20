@@ -3,6 +3,11 @@
 Short public list. 0.41.0 is the first signed release package (self-update); earlier versions were development
 versions installed with `packaging/install.sh`.
 
+## 0.44.1 – 2026-12-20
+- The move from AutoInstall SSL 3.x now starts by itself: the install takes 3.x's reseller API credentials and its
+  test/live mode over and moves the orders in the background; orders that could not move are tried again every
+  day, and the WHM overview says how many still wait. *Move from 3.x* in WHM stays for looking and for a move by hand.
+
 ## 0.44.0 – 2026-12-20
 - The plugin is now **AutoInstall SSL**: the name and logo in WHM, in cPanel (icon, feature, page), in the alert
   e-mails and in the AutoSSL provider, "AutoInstall SSL (ACME)". A host's own name or logo still takes the place

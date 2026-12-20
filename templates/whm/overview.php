@@ -57,9 +57,15 @@ $ago = static function (int $time): string {
 <?= $this->part('notice', $flash) ?>
 <?php endif; ?>
 <?php if (!empty($moveWaits)): ?>
+<div class="sp-notice sp-notice--info" role="status">
+    <p class="sp-notice__title">The orders of AutoInstall SSL 3.x are being moved</p>
+    <p>This version took the place of 3.x on this server. Its orders are moved in the background, and an order that could not move is tried again every day. <a href="<?= $e($self . '?page=migrate') ?>">Move from 3.x</a> shows each order.</p>
+</div>
+<?php endif; ?>
+<?php if (($moveLeft ?? 0) > 0): ?>
 <div class="sp-notice sp-notice--warning" role="status">
-    <p class="sp-notice__title">The orders of AutoInstall SSL 3.x are not moved yet</p>
-    <p>This version took the place of 3.x on this server. Until its orders are moved, nothing renews or replaces their certificates. <a href="<?= $e($self . '?page=migrate') ?>">Move from 3.x</a></p>
+    <p class="sp-notice__title"><?= (int)$moveLeft ?> order<?= (int)$moveLeft === 1 ? '' : 's' ?> of AutoInstall SSL 3.x could not be moved yet</p>
+    <p>Nothing renews or replaces their certificates until they move. They are tried again every day; <a href="<?= $e($self . '?page=migrate') ?>">Move from 3.x</a> says why each one waits.</p>
 </div>
 <?php endif; ?>
 <?php if ($sandbox): ?>

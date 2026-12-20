@@ -197,6 +197,7 @@ final class WhmApp
             'newVersion' => ($state = $this->updates()->state())['available'] ? (string)$state['latest'] : '',
             'oldPlugin' => $this->oldPluginHere(),
             'moveWaits' => $this->oldPluginHere() && !is_file($this->migrationFile),
+            'moveLeft'  => $this->moveLeft(),
         ]);
     }
 
@@ -207,6 +208,21 @@ final class WhmApp
     }
 
     /** @param array<string,mixed> $post */
+    /** how many orders of 3.x the last move left behind although they should move (ready, or tried and failed) */
+    private function moveLeft(): int
+    {
+        $state = is_readable($this->migrationFile) ? json_decode((string)@file_get_contents($this->migrationFile), true) : null;
+        $left  = 0;
+        foreach (is_array($state['accounts'] ?? null) ? $state['accounts'] : [] as $found) {
+            $left += is_array($found) && ($found['error'] ?? '') !== '' ? 1 : 0;
+            foreach (is_array($found['rows'] ?? null) ? $found['rows'] : [] as $row) {
+                $left += is_array($row) && in_array($row['state'] ?? '', [Mover::MOVABLE, Mover::FAILED], true) ? 1 : 0;
+            }
+        }
+
+        return $left;
+    }
+
     private function migrate(string $method, array $post): string
     {
         $flash = null;

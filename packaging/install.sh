@@ -62,7 +62,7 @@ if [ "$FOUND3X" = 1 ]; then
     if [ -d "$LEGACY" ]; then
         chown -R root:root "$LEGACY" && chmod -R go-rwx "$LEGACY"
     fi
-    echo "  Its settings are kept in $LEGACY. Its orders are moved in WHM > AutoInstall SSL > Move from 3.x."
+    echo "  Its settings are kept in $LEGACY. Its orders are moved automatically once the install is done."
 fi
 
 # Earlier IDs of this plugin itself: "sslplugin" until 0.39.0, "sslautomation" until 0.44.0. The server's settings,
@@ -176,6 +176,8 @@ echo "Scheduler -> /etc/cron.d/$ID"
     echo "*/10 * * * * root /usr/local/cpanel/3rdparty/bin/php $CORE/bin/scheduler.php >/dev/null 2>&1"
     # once a day: is there a newer signed release (installed only if WHM > Settings says so); a random wait inside
     echo "$((RANDOM % 60)) $((RANDOM % 6 + 1)) * * * root /usr/local/cpanel/3rdparty/bin/php $CORE/bin/update.php check --auto >/dev/null 2>&1"
+    # once a day: orders of the earlier version 3.x that are not moved yet (does nothing on a server that never had 3.x)
+    echo "$((RANDOM % 60)) $((RANDOM % 4 + 2)) * * * root /usr/local/cpanel/3rdparty/bin/php $CORE/bin/migrate.php auto >/dev/null 2>&1"
 } > /etc/cron.d/$ID
 chmod 644 /etc/cron.d/$ID
 
@@ -195,3 +197,8 @@ fi
 /usr/local/cpanel/bin/register_appconfig "$SRC/packaging/whm/$ID.conf" >/dev/null
 
 echo "Installed version $(cat "$CORE/VERSION")."
+if [ -d "$LEGACY" ] && [ ! -L "$LEGACY" ]; then
+    # 3.x no longer runs: its orders are moved now, in the background, and again every day for those that could not move
+    setsid /usr/local/cpanel/3rdparty/bin/php "$CORE/bin/migrate.php" auto </dev/null >/dev/null 2>&1 &
+    echo "The orders of AutoInstall SSL 3.x are being moved in the background. See WHM > AutoInstall SSL > Move from 3.x."
+fi
