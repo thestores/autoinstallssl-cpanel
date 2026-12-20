@@ -51,6 +51,7 @@ return [
     'A DNS record.' => 'Un enregistrement DNS.',
     'A file on the website.' => 'Un fichier sur le site web.',
     'A name you add is proven before the new certificate is issued.' => 'Un nom que vous ajoutez est vérifié avant l\'émission du nouveau certificat.',
+    'A name you add is proven before the new certificate is issued. A website whose name you remove keeps the current certificate until that one ends.' => 'Un nom ajouté est validé avant l\'émission du nouveau certificat. Un site dont vous retirez le nom garde le certificat actuel jusqu\'à son expiration.',
     'A name you add is proven before the new certificate is issued. A website whose name you remove gets a free certificate from cPanel (AutoSSL) once the new one is installed, where your account has it; otherwise it keeps the current certificate until that one ends.' => 'Un nom que vous ajoutez est vérifié avant l\'émission du nouveau certificat. Un site web dont vous retirez le nom reçoit un certificat gratuit de cPanel (AutoSSL) une fois le nouveau installé, si votre compte en dispose ; sinon il garde le certificat actuel jusqu\'à son expiration.',
     'A new certificate is being issued. The current one stays in place until it is ready.' => 'Un nouveau certificat est en cours d\'émission. L\'actuel reste en place jusqu\'à ce qu\'il soit prêt.',
     'A new certificate is issued and is being installed. The current one stays in place until then.' => 'Un nouveau certificat a été émis et est en cours d\'installation. L\'actuel reste en place jusque-là.',
