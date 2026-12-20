@@ -19,6 +19,7 @@ use SslPlugin\View\View;
  *
  *   order ends in 30 / 14 / 7 days, or has ended      -> renew with the hosting provider
  *   order cancelled or revoked while installed        -> ask the hosting provider
+ *   order cancelled before its certificate was installed -> no certificate will come; ask the hosting provider
  *   validation waiting for more than a day            -> something has to be done by hand
  *   DNS proof changed to an approval e-mail           -> open the e-mail and click the link
  *   file proof not accepted after an hour             -> try a DNS record or an approval e-mail
@@ -154,6 +155,12 @@ final class Alerts
             if ($installed && !($record->orderEndsAt > 0 && $now >= $record->orderEndsAt - Renewal::SLACK)) {
                 $add('cancelled', Lang::t('The certificate order for {name} was cancelled', ['name' => $name]), [
                     Lang::t('The order behind the certificate of {name} was cancelled or revoked. The certificate can no longer be replaced and may stop working; visitors then see a security warning.', ['name' => $name]),
+                    Lang::t('Please contact your hosting provider, or add a new token on the certificates page.'),
+                ]);
+            } elseif (!$installed && !($record->orderEndsAt > 0 && $now >= $record->orderEndsAt - Renewal::SLACK)) {
+                // cancelled while the certificate was still on its way: the owner would otherwise wait for nothing
+                $add('cancelled', Lang::t('The certificate order for {name} was cancelled', ['name' => $name]), [
+                    Lang::t('The order for the certificate of {name} was cancelled before the certificate was installed, so no certificate will come from it. Nothing was changed on your website.', ['name' => $name]),
                     Lang::t('Please contact your hosting provider, or add a new token on the certificates page.'),
                 ]);
             }

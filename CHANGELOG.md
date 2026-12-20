@@ -3,6 +3,10 @@
 Short public list. 0.41.0 is the first signed release package (self-update); earlier versions were development
 versions installed with `packaging/install.sh`.
 
+## 0.45.0 – not released yet
+- New: an order cancelled while its certificate was still on its way now sends the account owner one e-mail
+  that no certificate will come from it (until now only a cancelled order with an installed certificate did).
+
 ## 0.44.1 – 2026-12-20
 - The move from AutoInstall SSL 3.x now starts by itself: the install takes 3.x's reseller API credentials and its
   test/live mode over and moves the orders in the background; orders that could not move are tried again every

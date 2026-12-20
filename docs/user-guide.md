@@ -82,7 +82,8 @@ At the top of the list, **Needs your attention** gathers what is waiting for you
 ## E-mails you may get
 
 You are told by e-mail when validation is stuck, something failed, a DNS proof was changed to an approval e-mail,
-or the order behind a certificate ends soon. They go to the contact address of your cPanel account
+the order behind a certificate ends soon, or an order is cancelled (also one whose certificate was not installed
+yet). They go to the contact address of your cPanel account
 (*Contact Information*).
 
 Under **E-mail alerts** on the certificates page you can send them to another address, or switch them off for
