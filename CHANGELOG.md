@@ -15,6 +15,14 @@ versions installed with `packaging/install.sh`.
   run.
 - New: an order cancelled while its certificate was still on its way now sends the account owner one e-mail
   that no certificate will come from it (until now only a cancelled order with an installed certificate did).
+- Security: the background job hands its arguments to cPanel's uapi command on standard input instead of its
+  command line, so private keys and certificate tokens can no longer be seen in the server's process list by
+  other accounts (a cPanel whose uapi ignores that input keeps the old way).
+- Security: the cPanel and WHM pages send a Content-Security-Policy (no framing by other sites, no plugins,
+  forms only to this server) and Referrer-Policy same-origin.
+- The ACME subscription page and the background job no longer undo each other's changes (a website turned off
+  while a certificate was being issued stayed off), and a customer's choice of proof made while the background
+  job was checking the same order is no longer reverted.
 
 ## 0.44.1 – 2026-12-20
 - The move from AutoInstall SSL 3.x now starts by itself: the install takes 3.x's reseller API credentials and its

@@ -300,14 +300,17 @@ final class Prover
 
         $waits = array_intersect_key($waits, array_flip(array_map(static fn (DomainState $d): string => $d->name, $snapshot->domains)));
         if ($fresh || $last !== $record->recheckedAt || ($record->confirmed ?? []) !== $confirmed || ($record->proofs ?? []) !== $proofs || ($record->waits ?? []) !== $waits || ($record->mailed ?? []) !== $mailed) {
-            $this->store->update(static function (StoreData $data) use ($recordId, $proofs, $last, $waits, $mailed, $confirmed): void {
+            // only what this run changed is written, name by name, onto the record as it is now: the page may have
+            // changed it meanwhile (a customer's choice of proof), and that change must not be undone
+            $before = $record;
+            $this->store->update(static function (StoreData $data) use ($recordId, $before, $proofs, $last, $waits, $mailed, $confirmed): void {
                 $current = $data->get($recordId);
                 if ($current !== null) {
-                    $current->proofs      = $proofs === [] ? null : $proofs;
-                    $current->waits       = $waits === [] ? null : $waits;
-                    $current->mailed      = $mailed === [] ? null : $mailed;
-                    $current->recheckedAt = $last;
-                    $current->confirmed   = $confirmed === [] ? null : $confirmed;
+                    $current->proofs      = self::merge($current->proofs, $before->proofs, $proofs);
+                    $current->waits       = self::merge($current->waits, $before->waits, $waits);
+                    $current->mailed      = self::merge($current->mailed, $before->mailed, $mailed);
+                    $current->confirmed   = self::merge($current->confirmed, $before->confirmed, $confirmed);
+                    $current->recheckedAt = max((int)$current->recheckedAt, (int)$last);
                     $data->put($current);
                 }
             });
@@ -531,5 +534,29 @@ final class Prover
         $proofs[$name] = $proof + ['placed_at' => time()];
 
         return true;
+    }
+
+    /**
+     * This run's changes of one list (by name), put onto the list as it is now.
+     *
+     * @param array<string,mixed>|null $now the list in the store now
+     * @param array<string,mixed>|null $before the list this run started from
+     * @param array<string,mixed> $mine the list this run ended with
+     * @return array<string,mixed>|null null = empty
+     */
+    public static function merge(?array $now, ?array $before, array $mine): ?array
+    {
+        $now    = $now ?? [];
+        $before = $before ?? [];
+        foreach ($mine as $name => $value) {
+            if (!array_key_exists($name, $before) || $before[$name] !== $value) {
+                $now[$name] = $value;
+            }
+        }
+        foreach (array_diff_key($before, $mine) as $name => $value) {
+            unset($now[$name]);
+        }
+
+        return $now === [] ? null : $now;
     }
 }

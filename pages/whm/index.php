@@ -99,11 +99,13 @@ $css    = (string)@file_get_contents(SP_CORE . '/assets/sslplugin.css');
 
 // WHM's header for PHP pages does not get the user's saved answer to its "Consent and Privacy" box, so the box
 // would slide out on every visit. When an answer is on file, tell the header's own script it was answered.
+\SslPlugin\Web\SecurityHeaders::send();
 ob_start();
 WHM::header(\SslPlugin\Branding\Product::NAME, 0, 0);
 $header = (string)ob_get_clean();
-$user   = preg_replace('/[^a-z0-9_.-]/i', '', (string)($_SERVER['REMOTE_USER'] ?? ''));
-$saved  = $user !== '' ? (string)@file_get_contents('/var/cpanel/whm/nvdata/' . $user . '.yaml') : '';
+// only a well-formed user name is used in the file name: WHM sets REMOTE_USER, but nothing else can reach the path
+$user   = (string)($_SERVER['REMOTE_USER'] ?? '');
+$saved  = preg_match('/^[a-z][a-z0-9_-]{0,63}$/', $user) ? (string)@file_get_contents('/var/cpanel/whm/nvdata/' . basename($user) . '.yaml') : '';
 if (preg_match('/^(analytics|slideoutDismissed):/m', $saved)) {
     $header = str_replace('slideoutDismissed = false;', 'slideoutDismissed = true;', $header);
 }

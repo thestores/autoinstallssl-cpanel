@@ -93,11 +93,19 @@ final class AcmeIssuer
         }
         $state['account_url'] = $client->register($settings->kid, $settings->hmacKey());
         $state['terms']       = $terms;
-        unset($state['refused'], $state['failed']);
         if (!$settings->save($this->dir . '/' . self::SETTINGS)) {
             throw new AcmeException('The ACME settings could not be saved.');
         }
-        $this->saveState($state);
+        // what changed while the server was asked (a website turned off, a run of the job) is kept
+        $this->updateState(static function (array $fresh) use ($state): array {
+            $keep = ($fresh['for'] ?? '') === $state['for'] ? $fresh : ['sites' => $fresh['sites'] ?? [], 'off' => $fresh['off'] ?? []];
+            foreach (['for', 'key', 'account_url', 'terms'] as $field) {
+                $keep[$field] = $state[$field];
+            }
+            unset($keep['refused'], $keep['failed']);
+
+            return $keep;
+        });
 
         return ['terms' => $terms, 'registered' => true];
     }
@@ -105,8 +113,10 @@ final class AcmeIssuer
     /** Takes the subscription away. Certificates already installed stay on the websites. */
     public function disconnect(): void
     {
-        @unlink($this->dir . '/' . self::SETTINGS);
-        @unlink($this->dir . '/' . self::STATE);
+        $this->locked(function (): void {
+            @unlink($this->dir . '/' . self::SETTINGS);
+            @unlink($this->dir . '/' . self::STATE);
+        });
     }
 
     public function connected(): bool
@@ -117,13 +127,15 @@ final class AcmeIssuer
     /** Turns the subscription on or off for one website. */
     public function setOn(string $website, bool $on): void
     {
-        $state = $this->state();
-        $off   = array_values(array_diff((array)($state['off'] ?? []), [$website]));
-        if (!$on) {
-            $off[] = $website;
-        }
-        $state['off'] = $off;
-        $this->saveState($state);
+        $this->updateState(static function (array $state) use ($website, $on): array {
+            $off = array_values(array_diff((array)($state['off'] ?? []), [$website]));
+            if (!$on) {
+                $off[] = $website;
+            }
+            $state['off'] = $off;
+
+            return $state;
+        });
     }
 
     /**
@@ -439,23 +451,56 @@ final class AcmeIssuer
     /** @param string[] $names */
     private function remember(string $kind, array $names): void
     {
-        $state = $this->state();
-        $now   = ($this->now)();
-        $keep  = $kind === 'refused' ? self::REFUSED_TTL : self::FAILED_TTL;
-        $list  = array_filter((array)($state[$kind] ?? []), static fn (mixed $at): bool => (int)$at > $now - $keep);
-        foreach ($names as $name) {
-            $list[$name] = $now;
-        }
-        $state[$kind] = $list;
-        $this->saveState($state);
+        $now  = ($this->now)();
+        $keep = $kind === 'refused' ? self::REFUSED_TTL : self::FAILED_TTL;
+        $this->updateState(static function (array $state) use ($kind, $names, $now, $keep): array {
+            $list = array_filter((array)($state[$kind] ?? []), static fn (mixed $at): bool => (int)$at > $now - $keep);
+            foreach ($names as $name) {
+                $list[$name] = $now;
+            }
+            $state[$kind] = $list;
+
+            return $state;
+        });
     }
 
     /** @param array<string,mixed> $change */
     private function changeSite(string $website, array $change): void
     {
-        $state                   = $this->state();
-        $state['sites'][$website] = $change + (array)($state['sites'][$website] ?? []);
-        $this->saveState($state);
+        $this->updateState(static function (array $state) use ($website, $change): array {
+            $state['sites'][$website] = $change + (array)($state['sites'][$website] ?? []);
+
+            return $state;
+        });
+    }
+
+    /**
+     * Every change of the state reads the file again under a lock and writes it back before the lock is let go,
+     * so the page and the background job never undo each other's changes.
+     *
+     * @param \Closure(array<string,mixed>): array<string,mixed> $change
+     */
+    private function updateState(\Closure $change): void
+    {
+        $this->locked(function () use ($change): void {
+            $this->saveState($change($this->state()));
+        });
+    }
+
+    private function locked(\Closure $work): void
+    {
+        $old  = umask(077);
+        $lock = @fopen($this->dir . '/' . self::STATE . '.lock', 'c');
+        umask($old);
+        if ($lock === false || !flock($lock, LOCK_EX)) {
+            throw new AcmeException('The ACME state could not be locked.');
+        }
+        try {
+            $work();
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
     }
 
     /** @param array<string,mixed> $state */

@@ -2,3 +2,4 @@
 /.idea/
 *.log
 /tools/qa.env
+/.uapi-test-*/

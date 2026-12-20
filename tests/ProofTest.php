@@ -434,4 +434,14 @@ return [
         check($prover->prove($id, $order([$txt]), true, true)['asked'], 'the right text does');
         same(DNS_TXT, end($asked)[1]);
     },
+    'the final write keeps what the page changed meanwhile, name by name' => static function (): void {
+        $before = ['a.tld' => ['method' => 'dns', 'since' => 1, 'want' => 'dns'], 'b.tld' => ['method' => 'dns', 'since' => 1]];
+        // meanwhile the customer chose a way for a.tld: the page took "want" away
+        $now    = ['a.tld' => ['method' => 'dns', 'since' => 1], 'b.tld' => ['method' => 'dns', 'since' => 1]];
+        // this run changed b.tld only, and dropped c.tld it had before
+        $mine   = ['a.tld' => $before['a.tld'], 'b.tld' => ['method' => 'email', 'since' => 5]];
+        same(['a.tld' => ['method' => 'dns', 'since' => 1], 'b.tld' => ['method' => 'email', 'since' => 5]], Prover::merge($now, $before, $mine));
+        same(null, Prover::merge(['x' => 1], ['x' => 1], []), 'a name this run removed goes');
+        same(['y' => 2], Prover::merge(['y' => 2], null, []), 'a name added meanwhile stays');
+    },
 ];
