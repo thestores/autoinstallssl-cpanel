@@ -238,6 +238,10 @@ final class WhmApp
             if (!is_array($found)) {
                 continue;
             }
+            if (($found['skipped'] ?? '') !== '') {
+                // left alone on purpose (a suspended account): not a problem
+                $rows[] = ['account' => (string)$account, 'domain' => '', 'order' => '', 'state' => 'gone', 'text' => (string)$found['skipped']];
+            }
             if (($found['error'] ?? '') !== '') {
                 $rows[] = ['account' => (string)$account, 'domain' => '', 'order' => '', 'state' => 'failed', 'text' => (string)$found['error']];
             }
