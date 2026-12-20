@@ -15,6 +15,7 @@ use SslPlugin\Order\RedeemException;
 use SslPlugin\Order\Redeemer;
 use SslPlugin\Order\Snapshot;
 use SslPlugin\Panel\Domains;
+use SslPlugin\Panel\Keys;
 use SslPlugin\Panel\PanelException;
 use SslPlugin\Panel\Sites;
 use SslPlugin\Store\AccountStore;
@@ -58,6 +59,7 @@ final class Mover
         private readonly Installer $installer,
         private readonly Domains $domains,
         private readonly Sites $sites,
+        private readonly ?Keys $keys = null,
     ) {
     }
 
@@ -139,7 +141,8 @@ final class Mover
 
         if ($redeemed['snapshot']->stage === Snapshot::STAGE_ISSUED) {
             try {
-                $theirs = $this->orderCertificates($token);
+                $pems   = $this->orderCertificates($token);
+                $theirs = array_values(array_filter(array_map(static fn (string $pem): string => CertBundle::fingerprintOf($pem), $pems)));
                 if ($theirs === []) {
                     $undo();
 
@@ -151,6 +154,7 @@ final class Mover
 
                     return ['order' => $order, 'domain' => $domain, 'state' => self::NOT_USED, 'text' => self::text(self::NOT_USED)];
                 }
+                $this->findOldKey($record->id, $pems);
                 $installed = $this->installer->install($record->id);
                 if (array_filter($installed['sites'], static fn (string $why): bool => $why === '') === []) {
                     $undo();
@@ -165,11 +169,14 @@ final class Mover
         }
 
         // the key 3.x made for this order is this plugin's own from here on: once a later certificate replaces it,
-        // the regular cleanup removes it, as 3.x would have
+        // the regular cleanup removes it, as 3.x would have (a key some other certificate in cPanel still uses is
+        // kept by the cleanup all the same). 3.x drops the key's ID from its row once the certificate is installed:
+        // for an issued order it is the key the certificate was just found to belong to.
+        $issued = $redeemed['snapshot']->stage === Snapshot::STAGE_ISSUED;
         $keyIds = array_filter([(string)($row['key_id'] ?? ''), (string)($row['pending_key_id'] ?? '')]);
-        $this->store->update(static function (StoreData $data) use ($record, $keyIds): void {
+        $this->store->update(static function (StoreData $data) use ($record, $keyIds, $issued): void {
             $now = $data->get($record->id);
-            if ($now !== null && $now->keyId !== '' && in_array($now->keyId, $keyIds, true)) {
+            if ($now !== null && $now->keyId !== '' && ($issued ? ($now->installed['key_id'] ?? '') === $now->keyId : in_array($now->keyId, $keyIds, true))) {
                 $now->ownsKey($now->keyId);
                 $data->put($now);
             }
@@ -257,12 +264,52 @@ final class Mover
         };
     }
 
-    /** @return string[] fingerprints of the order's certificates (the issued one, and any older still in the files) */
+    /** @return string[] PEM of the order's certificates (the issued one, and any older still in the files) */
     private function orderCertificates(Token $token): array
     {
-        $files = (array)($this->client->files($token)['files'] ?? []);
+        return CertBundle::certificates((array)($this->client->files($token)['files'] ?? []));
+    }
 
-        return array_values(array_filter(array_map(static fn (string $pem): string => CertBundle::fingerprintOf($pem), CertBundle::certificates($files))));
+    /**
+     * The key the issued certificate belongs to, looked for among ALL of the account's keys: an account that used
+     * 3.x for years has more than the installer's own search looks at. Saved as the record's key when found.
+     *
+     * @param string[] $pems
+     */
+    private function findOldKey(string $recordId, array $pems): void
+    {
+        if ($this->keys === null) {
+            return;
+        }
+        $record = $this->store->read()->get($recordId);
+        if ($record === null) {
+            return;
+        }
+        if ($record->keyId !== '') {
+            try {
+                $text = $this->keys->keyText($record->keyId);
+                foreach ($pems as $pem) {
+                    if (@openssl_x509_check_private_key($pem, $text)) {
+                        return; // the key 3.x named is the right one
+                    }
+                }
+            } catch (PanelException $e) {
+                // gone from cPanel: look for it
+            }
+        }
+        $found = $this->keys->findKeyFor($pems, PHP_INT_MAX);
+        while (openssl_error_string() !== false) {
+            // drain OpenSSL's queue after the key checks
+        }
+        if ($found !== null) {
+            $this->store->update(static function (StoreData $data) use ($recordId, $found): void {
+                $now = $data->get($recordId);
+                if ($now !== null) {
+                    $now->keyId = (string)$found['id'];
+                    $data->put($now);
+                }
+            });
+        }
     }
 
     /** Does the website use a certificate that is valid now (not expired, not self-signed) */
