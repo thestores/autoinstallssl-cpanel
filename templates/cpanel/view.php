@@ -143,6 +143,16 @@ $renewBtns  = ($renewal['url'] !== '' ? '<a class="sp-btn sp-btn--primary" href=
 <?= $this->part('notice', ['tone' => 'info', 'title' => $tr('The organisation is being checked'), 'text' => $tr('Besides the domain names, the certificate authority checks your organisation in official registers and may call its phone number or write to the contact. This usually takes one to three days, a few more for EV. Please answer them; nothing else is needed here.')]) ?>
 <?php endif; ?>
 
+<?php if (($leftOut ?? null) !== null): ?>
+<?= $this->part('notice', [
+    'tone'  => 'warning',
+    'title' => $tr('Not in this certificate: {names}', ['names' => implode(', ', $leftOut['names'])]),
+    'text'  => $leftOut['pointed']
+        ? $tr('The certificate authority issued the certificate without it. Visitors who open that address get a browser warning. Use Replace now below to ask for a certificate that has it.')
+        : $tr('The certificate authority could not check this address, because it does not point to any server (it has no A, AAAA or CNAME record), so the certificate was issued without it. Visitors who open that address get a browser warning. If you use the address, point it to this server and then use Replace now below to get a certificate that has it.'),
+]) ?>
+<?php endif; ?>
+
 <?php if ($stale !== null): ?>
 <?= $this->part('notice', [
     'tone'  => 'warning',

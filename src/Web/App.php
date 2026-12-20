@@ -40,6 +40,7 @@ use SslPlugin\Store\StoreException;
 use SslPlugin\Support\ActivityLog;
 use SslPlugin\Support\TraceId;
 use SslPlugin\View\Activity;
+use SslPlugin\View\LeftOut;
 use SslPlugin\View\Status;
 use SslPlugin\View\View;
 
@@ -1012,6 +1013,8 @@ final class App
             // OV / EV: the certificate authority checks the organisation too; how far it is, is known for some orders only
             'orgCheck'  => in_array($record->product['validation'] ?? '', ['OV', 'EV'], true) ? (string)$record->product['validation'] : '',
             'orgDone'   => $record->orgCheck === Snapshot::ORG_DONE,
+            // an ordered name the installed certificate lacks: the authority left it out
+            'leftOut'   => LeftOut::of($record),
             'id'        => $record->id,
             'title'     => $record->names[0] ?? Lang::t('New certificate'),
             'status'    => Status::of($record, ($renewal['successor'] ?? '') !== ''),
