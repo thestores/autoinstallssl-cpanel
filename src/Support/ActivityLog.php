@@ -16,6 +16,9 @@ final class ActivityLog
 {
     public const FILE      = 'activity.jsonl';
     public const MAX_BYTES = 262144;
+    /** the same warning or error is written once in this time (seconds), however often it comes back */
+    public const REPEAT_QUIET = 21600;
+    private const REPEAT_TAIL = 65536;
 
     public const LEVELS = ['info', 'warning', 'error'];
 
@@ -92,6 +95,36 @@ final class ActivityLog
         return rtrim($this->directory, '/') . '/' . self::FILE;
     }
 
+    /**
+     * Is the same warning or error (same call, same answer) among the newest lines already, not older than
+     * REPEAT_QUIET? Only the end of the file is read.
+     *
+     * @param array<string,mixed> $entry
+     */
+    private function saidLately(string $file, array $entry): bool
+    {
+        if (!is_file($file)) {
+            return false;
+        }
+        $size = (int)filesize($file);
+        $tail = (string)@file_get_contents($file, false, null, max(0, $size - self::REPEAT_TAIL));
+        $from = time() - self::REPEAT_QUIET;
+        foreach (array_reverse(explode("\n", $tail)) as $line) {
+            $old = $line !== '' ? json_decode($line, true) : null;
+            if (!is_array($old)) {
+                continue;
+            }
+            if ((int)($old['t'] ?? 0) < $from) {
+                return false;
+            }
+            if (($old['kind'] ?? '') === $entry['kind'] && ($old['what'] ?? '') === $entry['what'] && (int)($old['status'] ?? 0) === (int)$entry['status'] && ($old['text'] ?? '') === $entry['text']) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** @param array<string,mixed> $entry */
     private function append(array $entry): void
     {
@@ -106,6 +139,9 @@ final class ActivityLog
             }
             $entry['what'] = mb_substr(Redactor::text((string)preg_replace('/[\x00-\x1f\x7f]+/', ' ', $entry['what'])), 0, 200);
             $entry['text'] = mb_substr(Redactor::text((string)preg_replace('/[\x00-\x1f\x7f]+/', ' ', $entry['text'])), 0, 300);
+            if ($entry['level'] !== 'info' && $this->saidLately($file, $entry)) {
+                return; // the same problem again (every background run meets it): once per REPEAT_QUIET is enough
+            }
             $line          = json_encode(['id' => bin2hex(random_bytes(6)), 't' => time()] + $entry, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
             if ($line === false) {
                 return;
