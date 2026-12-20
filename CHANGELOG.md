@@ -7,6 +7,8 @@ versions installed with `packaging/install.sh`.
 - AutoInstall SSL continues from its 3.x versions: 4.0.0 is the next version after 3.8.1 and replaces 3.x on the
   server (installed over it, its orders moved), so 3.x installs get it as an ordinary update. The 0.x versions
   below were the development versions of this plugin.
+- New: the certificate page says when an ordered name is not in the installed certificate (the authority left it
+  out, usually a www name with no address record) and how to get it back with Replace now.
 - New: an order cancelled while its certificate was still on its way now sends the account owner one e-mail
   that no certificate will come from it (until now only a cancelled order with an installed certificate did).
 
