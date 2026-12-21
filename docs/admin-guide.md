@@ -74,7 +74,7 @@ package has a new name): run the install script once.
   AutoInstall SSL 3.x.
 - cPanel's own PHP (`/usr/local/cpanel/3rdparty/bin/php`); 8.4 for the update signature check.
 - Outgoing HTTPS from the server to the certificate service.
-- cron (the scheduler runs every ten minutes).
+- cron (the scheduler runs every five minutes).
 - A `uapi` command that reads its arguments from standard input (cPanel 138 does). Where it does not, the
   background job refuses every step that would put a private key or an order token on a command line, and the
   WHM overview shows a warning; update cPanel & WHM then.
@@ -296,7 +296,7 @@ that order. The WHM overview lists these certificates with the account's other o
 ## When accounts and domains change
 
 cPanel hooks tell the plugin at once when an account is removed, renamed, restored or transferred, and when a
-domain is removed; the scheduler catches anything else within ten minutes.
+domain is removed; the scheduler catches anything else within five minutes.
 
 - A certificate replaced somewhere else (another server, the provider's client area) is noticed within a day.
   The customer chooses on the page: take it over again, or leave it to the other system.

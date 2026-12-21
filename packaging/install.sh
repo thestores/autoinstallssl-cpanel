@@ -174,7 +174,7 @@ fi
 echo "Scheduler -> /etc/cron.d/$ID"
 {
     echo "# $ID: certificate jobs of the cPanel accounts"
-    echo "*/10 * * * * root /usr/local/cpanel/3rdparty/bin/php $CORE/bin/scheduler.php >/dev/null 2>&1"
+    echo "*/5 * * * * root /usr/local/cpanel/3rdparty/bin/php $CORE/bin/scheduler.php >/dev/null 2>&1"
     # once a day: is there a newer signed release (installed only if WHM > Settings says so); a random wait inside
     echo "$((RANDOM % 60)) $((RANDOM % 6 + 1)) * * * root /usr/local/cpanel/3rdparty/bin/php $CORE/bin/update.php check --auto >/dev/null 2>&1"
     # once a day: orders of the earlier version 3.x that are not moved yet (does nothing on a server that never had 3.x)
