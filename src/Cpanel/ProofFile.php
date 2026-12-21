@@ -67,7 +67,9 @@ final class ProofFile implements \SslPlugin\Panel\ProofFiles
         if (!$this->nameOk(basename($path)) || is_link($path) || !is_file($path)) {
             return;
         }
-        @unlink($path);
+        if (!@unlink($path) && is_file($path)) {
+            throw new \SslPlugin\Panel\ProofException('The validation file could not be removed.');
+        }
     }
 
     /** The address the certificate authority reads. */

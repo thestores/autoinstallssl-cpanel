@@ -400,6 +400,40 @@ return [
         same(null, $store->read()->get($id)->proofs);
         $prover->cleanup($id);
     },
+    'prover: a proof that cannot be taken away now stays on the list and is tried again, for a week' => static function () use ($home, $uapi, $make, $zone, $b64, $done): void {
+        $dir  = $home();
+        $fake = $uapi($dir, [
+            'DNS::parse_zone'     => $zone([['type' => 'record', 'record_type' => 'CNAME', 'line_index' => 20, 'dname_b64' => base64_encode('_abc.example.tld.'), 'data_b64' => $b64('xyz.ca-validation.tld.')]]),
+            'DNS::mass_edit_zone' => new \SslPlugin\Cpanel\UapiException('DNS::mass_edit_zone', ['The zone is busy.']),
+        ]);
+        [$prover, $store, $id] = $make($dir, $fake, $done);
+        $proof = ['kind' => 'dns', 'zone' => 'example.tld', 'host' => '_abc.example.tld', 'type' => 'CNAME', 'value' => 'xyz.ca-validation.tld'];
+        $store->update(static function (StoreData $d) use ($id, $proof): void {
+            $r = $d->get($id);
+            $r->proofs = ['example.tld' => $proof + ['placed_at' => time() - 600]];
+            $d->put($r);
+        });
+        $prover->cleanup($id);
+        same('dns', $store->read()->get($id)->proofs['example.tld']['kind'] ?? null, 'kept: tried again next time');
+        $store->update(static function (StoreData $d) use ($id): void {
+            $r = $d->get($id);
+            $r->proofs['example.tld']['placed_at'] = time() - 8 * 86400;
+            $d->put($r);
+        });
+        $prover->cleanup($id);
+        same(null, $store->read()->get($id)->proofs, 'a week on, given up');
+    },
+    'prover: a validation file the authority replaced with a new one is taken away' => static function () use ($home, $uapi, $make, $order, $file, $done): void {
+        $dir = $home();
+        [$prover, $store, $id] = $make($dir, $uapi($dir), $done);
+        $prover->prove($id, $order([$file]));
+        $old = $dir . '/public_html/.well-known/pki-validation/ABC123.txt';
+        check(is_file($old), 'first file placed');
+        $prover->prove($id, $order([['validation' => ['file_name' => 'DEF456.txt', 'value' => 'new-hash']] + $file]));
+        check(is_file($dir . '/public_html/.well-known/pki-validation/DEF456.txt'), 'new file placed');
+        check(!file_exists($old), 'the old one is gone');
+        same('DEF456.txt', basename((string)$store->read()->get($id)->proofs['example.tld']['path']));
+    },
     'prover: a DNS record that cannot be seen yet is not reported to the authority; after an hour it is' => static function () use ($home, $uapi, $order, $dns, $token): void {
         $dir       = $home();
         $transport = new FakeTransport(new HttpResponse(204, ''));

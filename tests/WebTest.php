@@ -127,8 +127,9 @@ return [
             $r->installed = ['serial' => '0A'];
             $d->put($r);
         });
-        $app($dir, $new)->handle('POST', ['page' => 'view', 'id' => $id], $post('remove:' . $id, ['do' => 'remove']));
+        $html = $app($dir, $new)->handle('POST', ['page' => 'view', 'id' => $id], $post('remove:' . $id, ['do' => 'remove']));
         same(1, count($store->read()->all()), 'installed: not removable here');
+        check(str_contains($html, 'in use now, so it was not removed') && !str_contains($html, 'open for too long'), 'said as it is');
 
         $store->update(static function (StoreData $d) use ($id): void {
             $r = $d->get($id);

@@ -850,6 +850,9 @@ final class App
         try {
             return array_values(array_filter((array)$sites->hints($names), 'is_array'));
         } catch (\Throwable $e) {
+            // only hints: the page is shown without them, the reason goes to the error log
+            error_log('autoinstallssl: hints: ' . get_class($e) . ': ' . $e->getMessage() . ' in ' . basename($e->getFile()) . ':' . $e->getLine());
+
             return [];
         }
     }
@@ -914,14 +917,24 @@ final class App
         } elseif (strtoupper($method) === 'POST' && $mode === 'redirect' && $this->guard->accepts('redirect:' . $id, $method, $post)) {
             $flash = $this->switchRedirect($record, is_string($post['site'] ?? null) ? $post['site'] : '', ($post['to'] ?? '') === 'on');
         } elseif (strtoupper($method) === 'POST') {
-            $spare = Renewal::retired($record) || ($record->installed === null && $record->stage === Snapshot::STAGE_NEW && $record->operation === null);
-            if (($post['do'] ?? '') === 'remove' && $spare && $this->guard->accepts('remove:' . $id, $method, $post)) {
-                $this->store->update(static fn (StoreData $data) => $data->remove($id));
+            if (($post['do'] ?? '') !== 'remove' || !$this->guard->accepts('remove:' . $id, $method, $post)) {
+                return $this->list(['title' => Lang::t('Nothing was changed'), 'text' => Lang::t('The page was open for too long. Please try again.'), 'tone' => 'warning']);
+            }
+            // decided on the record as it is at that moment: a set-up started in another tab keeps it on the list
+            $removed = $this->store->update(static function (StoreData $data) use ($id): ?Record {
+                $now = $data->get($id);
+                if ($now === null || !(Renewal::retired($now) || ($now->installed === null && $now->stage === Snapshot::STAGE_NEW && $now->operation === null))) {
+                    return null;
+                }
+                $data->remove($id);
 
-                return $this->list(['title' => Lang::t('Removed from your list'), 'text' => Renewal::retired($record) ? Lang::t('The certificate that took its place is not affected.') : Lang::t('The token itself is untouched: you can add it again at any time.'), 'tone' => 'success']);
+                return $now;
+            });
+            if ($removed === null) {
+                return $this->list(['title' => Lang::t('Nothing was changed'), 'text' => Lang::t('This certificate is in use now, so it was not removed.'), 'tone' => 'warning']);
             }
 
-            return $this->list(['title' => Lang::t('Nothing was changed'), 'text' => Lang::t('The page was open for too long. Please try again.'), 'tone' => 'warning']);
+            return $this->list(['title' => Lang::t('Removed from your list'), 'text' => Renewal::retired($removed) ? Lang::t('The certificate that took its place is not affected.') : Lang::t('The token itself is untouched: you can add it again at any time.'), 'tone' => 'success']);
         }
 
         // a set-up that was interrupted or never confirmed is settled first

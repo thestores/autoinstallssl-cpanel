@@ -42,13 +42,17 @@ return [
         same('', Logo::kind('GIF89a'));
         same('', Logo::kind(''));
     },
-    'logo: SVG, other files, empty and oversized uploads are refused with a sentence' => static function () use ($png): void {
+    'logo: SVG, other files, empty and oversized uploads are refused with a sentence' => static function () use ($png, $canDraw, $big): void {
         check(str_contains(throws(InvalidArgumentException::class, static fn () => Logo::prepare('<svg onload="x"></svg>'))->getMessage(), 'no SVG'), 'svg');
         check(str_contains(throws(InvalidArgumentException::class, static fn () => Logo::prepare('<?php echo 1;'))->getMessage(), 'PNG, JPG and WebP'), 'php');
         throws(InvalidArgumentException::class, static fn () => Logo::prepare(''));
         check(str_contains(throws(InvalidArgumentException::class, static fn () => Logo::prepare($png . str_repeat('x', Logo::MAX_UPLOAD)))->getMessage(), '1 MB'), 'too big');
         // the right first bytes, but no picture behind them
         check(str_contains(throws(InvalidArgumentException::class, static fn () => Logo::prepare("\x89PNG\r\n\x1a\n" . '<?php system($_GET[1]);'))->getMessage(), 'could not be read'), 'fake png');
+        if ($canDraw) {
+            $huge = $big(Logo::MAX_SIDE + 1, 2);
+            check(str_contains(throws(InvalidArgumentException::class, static fn () => Logo::prepare($huge))->getMessage(), 'too large'), 'more pixels than the server should open');
+        }
     },
     'logo: a good picture is accepted; where PHP can draw it comes out as a small clean PNG' => static function () use ($png, $canDraw, $big): void {
         $kept = Logo::prepare($png, false);

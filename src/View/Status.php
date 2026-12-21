@@ -64,12 +64,12 @@ final class Status
             return new self(Lang::t('Renew soon'), $level === Renewal::LEVEL_URGENT ? 'danger' : 'warning', Lang::t('The order behind this certificate ends on {date}. Renew it with your hosting provider to keep your website secure.', ['date' => View::date($record->orderEndsAt)]));
         }
 
-        return match (true) {
-            default => $installed && Installer::replacementWaits($record)
-                ? new self(Lang::t('Replacing'), 'info', Lang::t('A new certificate is issued and is being installed. The current one stays in place until then.'))
-                : ($installed
-                ? new self(Lang::t('Active'), 'success', Lang::t('The certificate is installed and protects your website.'))
-                : new self(Lang::t('Ready to install'), 'warning', Lang::t('The certificate is issued but not installed yet.'))),
-        };
+        if ($installed && Installer::replacementWaits($record)) {
+            return new self(Lang::t('Replacing'), 'info', Lang::t('A new certificate is issued and is being installed. The current one stays in place until then.'));
+        }
+
+        return $installed
+            ? new self(Lang::t('Active'), 'success', Lang::t('The certificate is installed and protects your website.'))
+            : new self(Lang::t('Ready to install'), 'warning', Lang::t('The certificate is issued but not installed yet.'));
     }
 }

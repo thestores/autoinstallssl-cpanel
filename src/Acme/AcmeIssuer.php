@@ -440,7 +440,11 @@ final class AcmeIssuer
             }
         } finally {
             foreach ($placed as $path) {
-                $this->proofs->remove($path);
+                try {
+                    $this->proofs->remove($path);
+                } catch (\SslPlugin\Panel\ProofException $e) {
+                    // a leftover challenge file harms nothing
+                }
             }
         }
 

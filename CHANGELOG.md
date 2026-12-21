@@ -37,6 +37,11 @@ versions installed with `packaging/install.sh`.
   left out domains whose CAA record allowed the real authority.
 - Reloading a page or going back after a form no longer sends the form again (for example a second approval
   e-mail): pages and WHM settings now show the result by a redirect.
+- Fixed: validation files and DNS records the plugin could not take away are tried again later (for a week), and a
+  validation file the certificate authority replaced with a new one is removed.
+- Smaller fixes: an entry that is in use now says so instead of "the page was open for too long"; a download with a
+  token that can no longer be read shows a clear reason; long e-mail subjects in other scripts are encoded so every
+  mail program shows them; a logo of more than 3000 pixels a side is refused with a clear reason.
 
 ## 4.1.0 – 2026-12-21
 - New: for a 64-character token the plugin now reads the rules of the certificate type (DV / OV / EV, whether a

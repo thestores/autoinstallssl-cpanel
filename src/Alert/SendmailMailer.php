@@ -124,6 +124,19 @@ final class SendmailMailer implements HtmlMailer
             return $text;
         }
 
-        return '=?UTF-8?B?' . base64_encode($text) . '?=';
+        // RFC 2047: an encoded word is at most 75 characters, so the text goes in pieces of whole characters
+        // (45 bytes give 60 characters of base64), one per folded line
+        $words = [];
+        $piece = '';
+        foreach (mb_str_split($text, 1, 'UTF-8') as $char) {
+            if ($piece !== '' && strlen($piece . $char) > 45) {
+                $words[] = '=?UTF-8?B?' . base64_encode($piece) . '?=';
+                $piece   = '';
+            }
+            $piece .= $char;
+        }
+        $words[] = '=?UTF-8?B?' . base64_encode($piece) . '?=';
+
+        return implode("\n ", $words);
     }
 }

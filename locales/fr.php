@@ -444,6 +444,7 @@ return [
     'The order was sent, but no confirmation came back. Please do not send it again: open this certificate in a few minutes to see whether it was placed.' => 'La commande a été envoyée, mais aucune confirmation n\'est revenue. Ne l\'envoyez pas à nouveau : ouvrez ce certificat dans quelques minutes pour voir si elle a été passée.',
     'The order was sent, but the answer could not be read. Open this certificate in a few minutes to see whether it was placed.' => 'La commande a été envoyée, mais la réponse n\'a pas pu être lue. Ouvrez ce certificat dans quelques minutes pour voir si elle a été passée.',
     'The page could not be shown.' => 'La page n\'a pas pu être affichée.',
+    'This certificate is in use now, so it was not removed.' => 'Ce certificat est en cours d\'utilisation, il n\'a donc pas été retiré.',
     'The page was open for too long. Please try again.' => 'La page est restée ouverte trop longtemps. Veuillez réessayer.',
     'The plugin folder could not be created in the home directory.' => 'Le dossier du plugin n\'a pas pu être créé dans le répertoire personnel.',
     'The plugin folder in the home directory belongs to another user.' => 'Le dossier du plugin dans le répertoire personnel appartient à un autre utilisateur.',

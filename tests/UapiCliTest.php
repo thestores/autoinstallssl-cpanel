@@ -59,7 +59,7 @@ return [
         if (PHP_OS_FAMILY === 'Windows') {
             return;
         }
-        foreach ([['SSL', 'install_ssl', ['domain' => 'example.tld', 'key' => "-----BEGIN PRIVATE KEY-----\nsecret"]], ['AutoInstallSsl', 'gateway', ['payload' => '{"token":"secret"}']]] as [$module, $function, $arguments]) {
+        foreach ([['SSL', 'install_ssl', ['domain' => 'example.tld', 'key' => "-----BEGIN PRIVATE KEY-----\nsecret"]], ['AutoInstallSsl', 'gateway', ['payload' => '{"token":"secret"}']], ['Some', 'new_call', ['hmac_value' => 'secret']]] as [$module, $function, $arguments]) {
             $reset();
             [$dir, $uapi] = $fake(false);
             $e = throws(\SslPlugin\Cpanel\UapiException::class, static fn () => $uapi->call($module, $function, $arguments));

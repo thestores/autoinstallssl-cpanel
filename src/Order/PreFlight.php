@@ -222,7 +222,11 @@ final class PreFlight
         try {
             $seen = ($this->fetch)('http://' . $name . '/.well-known/pki-validation/' . $file);
         } finally {
-            $this->files->remove($path);
+            try {
+                $this->files->remove($path);
+            } catch (ProofException) {
+                // a leftover check file harms nothing
+            }
         }
         if ($seen === null) {
             return null;
