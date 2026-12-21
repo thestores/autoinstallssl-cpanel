@@ -59,9 +59,9 @@ certificates; no production server has run it yet.
 | Downloads (certificate, intermediates, key, PFX), also of an issued certificate not installed here | Tried |
 | HTTPS redirect per website | Tried |
 | Update from inside WHM: install, refusals, automatic undo, going back | Tried with a test release and test key |
-| Move from AutoInstall SSL 3.8.1: an order placed, issued and installed by 3.x, moved without a reinstall | Tried (TheSSLStore sandbox, account with 94 keys) |
-| Move from 3.x, order with no saved token: token read by order number (reseller credentials), served-certificate check | Tried (TheSSLStore sandbox) |
-| Update from a working AutoInstall SSL 3.8.1 (installed from its package, an order issued and installed by 3.x): this version installed over it | Tried (2026-12-20, TheSSLStore sandbox): 3.x program, pages and tasks removed, credentials taken over, the order moved by itself seconds after the install, the same certificate stays on the website |
+| Move from AutoInstall SSL 3.8.1: an order placed, issued and installed by 3.x, moved without a reinstall | Tried (provider sandbox, account with 94 keys) |
+| Move from 3.x, order with no saved token: token read by order number (reseller credentials), served-certificate check | Tried (provider sandbox) |
+| Update from a working AutoInstall SSL 3.8.1 (installed from its package, an order issued and installed by 3.x): this version installed over it | Tried (2026-12-20, provider sandbox): 3.x program, pages and tasks removed, credentials taken over, the order moved by itself seconds after the install, the same certificate stays on the website |
 
 ## Not there yet
 
