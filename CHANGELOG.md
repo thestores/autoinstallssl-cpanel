@@ -3,6 +3,11 @@
 Short public list. 0.41.0 is the first signed release package (self-update); earlier versions were development
 versions installed with `packaging/install.sh`.
 
+## 4.1.1 – not released yet
+- Changed: the background job now runs every 5 minutes instead of every 10, so an order waiting for its
+  certificate is looked at every 5 minutes and a new certificate is installed sooner. An installed certificate is
+  still looked at once a day. The update writes the new schedule by itself.
+
 ## 4.1.0 – 2026-12-21
 - New: for a 64-character token the plugin now reads the rules of the certificate type (DV / OV / EV, whether a
   wildcard is allowed, the accepted proof methods) once per certificate, as it already did for 54-character tokens.
