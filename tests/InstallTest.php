@@ -63,10 +63,10 @@ $cpanel = static function (array $more = []) use ($pem, $ourKey, $old, $oldKey):
         'SSL::show_key'        => ['key' => $pem($ourKey)],
         'SSL::installed_host'  => static fn (array $a): array => ['certificate' => ['id' => 'cert-of-' . $a['domain']]],
         'SSL::fetch_cert_info' => static fn (array $a): array => ['certificate' => $state['served'], 'key' => $state['key'], 'cabundle' => $state['chain']],
-        'SSL::install_ssl'     => static function (array $a) use ($state): array {
+        'SSL::install_ssl'     => static function (array $a) use ($state, $pem, $ourKey): array {
             $state['installs']++;
             $state['served'] = $a['cert'];
-            $state['key']    = $a['key'];
+            $state['key']    = $a['key'] ?? $pem($ourKey); // no key sent: cPanel takes the fitting one from its own store
             $state['chain']  = $a['cabundle'] ?? null;
 
             return ['domain' => $a['domain']];
@@ -165,8 +165,24 @@ return [
         $e = throws(InstallException::class, static fn () => $installer->install($id));
         check(str_contains($e->getMessage(), 'previous certificate was put back'), 'explained');
         same($old, $calls[1]['cert'], 'second call restores the old certificate');
-        same(trim($oldKey), $calls[1]['key']);
+        check(!isset($calls[0]['key']) && !isset($calls[1]['key']), 'the keys cPanel holds are not sent');
         same(null, $store->read()->get($id)->installed);
+    },
+    'install: the private key is sent only when cPanel does not hold it' => static function () use ($leaf, $pem, $ourKey): void {
+        $calls = new ArrayObject();
+        $uapi  = new FakeUapi(['SSL::install_ssl' => static function (array $a) use ($calls): array {
+            $calls[] = $a;
+            if (!isset($a['key'])) {
+                throw new UapiException('SSL::install_ssl', ['No key in your account matches the given certificate.']);
+            }
+
+            return [];
+        }]);
+        (new SiteCertificates($uapi))->install('example.tld', $leaf, $pem($ourKey), '');
+        same(2, count($calls), 'asked again with the key');
+        check(!isset($calls[0]['key']) && $calls[1]['key'] === $pem($ourKey), 'first without, then with');
+        $e = throws(UapiException::class, static fn () => (new SiteCertificates($uapi))->install('example.tld', $leaf, '', ''));
+        check(str_contains($e->getMessage(), 'No key in your account'), 'no key to send: cPanel\'s own reason');
     },
     'install: download trouble, a foreign key and a running install each stop before cPanel is touched' => static function () use ($home, $cpanel, $make, $answer, $files, $pem, $newKey): void {
         $uapi = $cpanel();

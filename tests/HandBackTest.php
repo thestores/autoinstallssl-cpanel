@@ -55,8 +55,8 @@ $cpanel = static function (array $more = []) use ($pem, $ourKey, $oldKey, $old):
 
             return ['certificate' => $served[$site][0] ?? '', 'key' => $served[$site][1] ?? '', 'cabundle' => null];
         },
-        'SSL::install_ssl'                  => static function (array $a) use ($served): array {
-            $served[$a['domain']] = [$a['cert'], $a['key']];
+        'SSL::install_ssl'                  => static function (array $a) use ($served, $pem, $ourKey): array {
+            $served[$a['domain']] = [$a['cert'], $a['key'] ?? $pem($ourKey)];
 
             return [];
         },

@@ -42,6 +42,8 @@ final class Diagnostics
         $age   = $overview->writtenAt > 0 ? (int)floor(($now - $overview->writtenAt) / 60) : -1;
         $out[] = 'Last run ended:  ' . ($age < 0 ? 'never' : $when($overview->writtenAt) . ' (' . $age . ' min ago' . ($age > 60 ? ', LATE: check cron' : '') . ')');
         $out[] = 'AutoSSL may replace other certificates: ' . ($server['autossl_replaces'] ? 'yes' : 'no');
+        $input = $server['uapi_input'] ?? null;
+        $out[] = 'uapi reads standard input: ' . ($input === null ? 'not checked' : ($input ? 'yes' : 'NO (background tasks refuse steps with a private key or an order token: update cPanel)'));
         $out[] = '';
         $out[] = '== Settings';
         $out[] = 'Test mode:       ' . (($settings['environment'] ?? '') === 'sandbox' ? 'ON' : 'off');
