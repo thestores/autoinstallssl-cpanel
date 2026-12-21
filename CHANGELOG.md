@@ -3,6 +3,14 @@
 Short public list. 0.41.0 is the first signed release package (self-update); earlier versions were development
 versions installed with `packaging/install.sh`.
 
+## 4.0.2 – 2026-12-21
+- Security: a certificate is installed without sending its private key: cPanel takes the fitting key from the
+  account's own key store, where the keys of this plugin's orders are made. The key goes along only when cPanel
+  does not hold it (an ACME certificate), and then on standard input.
+- Security: on a cPanel whose uapi command ignores standard input, the background job no longer falls back to the
+  command line for a private key or an order token: that step is refused with a clear message, and the WHM
+  overview and the diagnostics file say so. Calls without private data keep the old way there.
+
 ## 4.0.1 – 2026-12-21
 - AutoInstall SSL continues from its 3.x versions: 4.0.1 is the next version after 3.8.1 (4.0.0 was not
   released) and replaces 3.x on the server (installed over it, its orders moved), so 3.x installs get it as an
@@ -17,7 +25,7 @@ versions installed with `packaging/install.sh`.
   that no certificate will come from it (until now only a cancelled order with an installed certificate did).
 - Security: the background job hands its arguments to cPanel's uapi command on standard input instead of its
   command line, so private keys and certificate tokens can no longer be seen in the server's process list by
-  other accounts (a cPanel whose uapi ignores that input keeps the old way).
+  other accounts (a cPanel whose uapi ignores that input keeps the old way; changed in 4.0.2).
 - Security: the cPanel and WHM pages send a Content-Security-Policy (no framing by other sites, no plugins,
   forms only to this server) and Referrer-Policy same-origin.
 - The ACME subscription page and the background job no longer undo each other's changes (a website turned off
