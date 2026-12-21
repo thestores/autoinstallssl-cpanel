@@ -37,6 +37,8 @@ versions installed with `packaging/install.sh`.
   left out domains whose CAA record allowed the real authority.
 - Reloading a page or going back after a form no longer sends the form again (for example a second approval
   e-mail): pages and WHM settings now show the result by a redirect.
+- Security: the cPanel file writer itself takes only plain .txt validation file names, as a second guard behind the
+  order check.
 - Fixed: validation files and DNS records the plugin could not take away are tried again later (for a week), and a
   validation file the certificate authority replaced with a new one is removed.
 - Smaller fixes: an entry that is in use now says so instead of "the page was open for too long"; a download with a

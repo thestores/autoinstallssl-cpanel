@@ -67,7 +67,7 @@ return [
     'proof file: bad names, folders outside the home directory and links are refused' => static function () use ($home): void {
         $dir   = $home();
         $files = new ProofFile($dir);
-        foreach (['../x.txt', 'a/b.txt', '.htaccess', '', 'x..y', "a\nb"] as $bad) {
+        foreach (['../x.txt', 'a/b.txt', '.htaccess', '', 'x..y', "a\nb", 'x.php', 'shell.phtml', 'a.txt.php', 'web.config', 'ABC.TXT', "a.txt\n"] as $bad) {
             throws(ProofException::class, static fn () => $files->place($dir . '/public_html', $bad, 'x'), 'name ' . json_encode($bad));
         }
         throws(ProofException::class, static fn () => $files->place(sys_get_temp_dir(), 'A.txt', 'x'), 'outside home');

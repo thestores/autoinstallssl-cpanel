@@ -84,9 +84,13 @@ final class ProofFile implements \SslPlugin\Panel\ProofFiles
         return $this->folder === self::ACME_FOLDER ? preg_match('/^[A-Za-z0-9_-]{16,128}$/', $fileName) === 1 : self::safeName($fileName);
     }
 
+    /**
+     * A plain .txt name, as the authorities send: never a name the web server could run or obey (.php, .phtml,
+     * .htaccess, web.config), even when a caller other than the Prover places a file
+     */
     public static function safeName(string $fileName): bool
     {
-        return preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/', $fileName) === 1 && !str_contains($fileName, '..');
+        return preg_match('/^[A-Za-z0-9][A-Za-z0-9_-]{0,123}\.txt$/D', $fileName) === 1;
     }
 
     private function folderFor(string $websiteFolder, string $fileName, bool $create): string
