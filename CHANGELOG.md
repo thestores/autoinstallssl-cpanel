@@ -22,6 +22,11 @@ versions installed with `packaging/install.sh`.
 - Fixed: a website the first install failed on, which still has the certificate it had before, is tried again on the
   daily look instead of being taken for the owner's own choice; a certificate on no website is not replaced
   automatically.
+- Faster background runs on large servers: accounts that never used the plugin are skipped, and an account with
+  nothing to look after no longer asks cPanel anything.
+- Fixed: a background run that overran its time is now really stopped, instead of running on into the next one.
+- Fixed (move from 3.x): an order whose 3.x entry could not be marked as moved is reported as failed and tried again,
+  and a 3.x order list cut short by a crash is no longer taken for an empty one (its folder is then never deleted).
 
 ## 4.1.0 – 2026-12-21
 - New: for a 64-character token the plugin now reads the rules of the certificate type (DV / OV / EV, whether a
