@@ -3,7 +3,7 @@
 Short public list. 0.41.0 is the first signed release package (self-update); earlier versions were development
 versions installed with `packaging/install.sh`.
 
-## 4.1.1 – not released yet
+## 4.1.1 – 2026-12-21
 - Changed: the background job now runs every 5 minutes instead of every 10, so an order waiting for its
   certificate is looked at every 5 minutes and a new certificate is installed sooner. An installed certificate is
   still looked at once a day. The update writes the new schedule by itself.
@@ -44,6 +44,9 @@ versions installed with `packaging/install.sh`.
 - Smaller fixes: an entry that is in use now says so instead of "the page was open for too long"; a download with a
   token that can no longer be read shows a clear reason; long e-mail subjects in other scripts are encoded so every
   mail program shows them; a logo of more than 3000 pixels a side is refused with a clear reason.
+- Fixed: a long install on many websites is no longer taken for a stopped one, so a second install never starts
+  beside it; the files that keep the state of TSS tokens are written whole, so a page never reads half a file;
+  secret values are masked in the logs.
 
 ## 4.1.0 – 2026-12-21
 - New: for a 64-character token the plugin now reads the rules of the certificate type (DV / OV / EV, whether a
