@@ -13,10 +13,13 @@ use SslPlugin\I18n\Lang;
  * The arguments go to the command as JSON on its standard input (--input=json), never on its command line: a
  * command line can be read by every account on the server, and the arguments hold private keys and tokens.
  * A cPanel whose uapi ignores that input (checked once per run with a harmless call) gets the arguments on the
- * command line as before.
+ * command line as before, but never a private one (SECRET): such a call is refused instead.
  */
 final class UapiCli implements Uapi
 {
+    /** arguments that hold private data (a private key, the body of a call with an order token): never on a command line */
+    public const SECRET = ['key', 'payload', 'token', 'password', 'pass', 'secret'];
+
     /** whether this server's uapi reads its arguments from standard input; null = not checked yet */
     private static ?bool $readsInput = null;
 
@@ -43,6 +46,9 @@ final class UapiCli implements Uapi
         } elseif ($this->readsInput()) {
             $answer = $this->run($call, [$this->binary, '--output=json', '--input=json', $module, $function], (string)json_encode($values, JSON_UNESCAPED_SLASHES));
         } else {
+            if (array_intersect(array_map('strtolower', array_keys($values)), self::SECRET) !== []) {
+                throw new UapiException($call, [], Lang::t('This server\'s cPanel cannot take private data from a background task safely, so this step was not carried out. Please ask your hosting provider to update cPanel.'));
+            }
             $command = [$this->binary, '--output=json', $module, $function];
             foreach ($values as $name => $value) {
                 // the command expects values URI-encoded
@@ -54,12 +60,34 @@ final class UapiCli implements Uapi
         return UapiException::unwrap($call, is_array($answer) ? ($answer['result'] ?? null) : null);
     }
 
-    /** One harmless call with its only, required argument on standard input: answered without an error = it was read. */
-    private function readsInput(): bool
+    /**
+     * For the server's administrator (WHM, diagnostics): whether the uapi command of this server reads its arguments
+     * from standard input. Root has to name an account for the check; null when it could not be made.
+     */
+    public static function serverReadsInput(string $account, string $binary = '/usr/local/cpanel/bin/uapi'): ?bool
+    {
+        if (!preg_match('/^[a-z][a-z0-9_-]{0,63}$/', $account) || !is_file($binary)) {
+            return null;
+        }
+        $kept = self::$readsInput;
+        self::$readsInput = null;
+        try {
+            return (new self($binary, 20))->readsInput(['--user=' . $account]);
+        } finally {
+            self::$readsInput = $kept;
+        }
+    }
+
+    /**
+     * One harmless call with its only, required argument on standard input: answered without an error = it was read.
+     *
+     * @param string[] $options further options for the command (the account, when root asks)
+     */
+    private function readsInput(array $options = []): bool
     {
         if (self::$readsInput === null) {
             try {
-                $answer = $this->run('SSL::fetch_best_for_domain', [$this->binary, '--output=json', '--input=json', 'SSL', 'fetch_best_for_domain'], '{"domain":"input-check.invalid"}');
+                $answer = $this->run('SSL::fetch_best_for_domain', array_merge([$this->binary, '--output=json', '--input=json'], $options, ['SSL', 'fetch_best_for_domain']), '{"domain":"input-check.invalid"}');
                 self::$readsInput = (int)($answer['result']['status'] ?? 0) === 1;
             } catch (UapiException) {
                 self::$readsInput = false;

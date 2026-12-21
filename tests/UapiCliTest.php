@@ -55,4 +55,19 @@ return [
         rmdir($dir);
         $reset();
     },
+    'a uapi that ignores its input never gets a private argument: the call is refused' => static function () use ($fake, $reset): void {
+        if (PHP_OS_FAMILY === 'Windows') {
+            return;
+        }
+        foreach ([['SSL', 'install_ssl', ['domain' => 'example.tld', 'key' => "-----BEGIN PRIVATE KEY-----\nsecret"]], ['AutoInstallSsl', 'gateway', ['payload' => '{"token":"secret"}']]] as [$module, $function, $arguments]) {
+            $reset();
+            [$dir, $uapi] = $fake(false);
+            $e = throws(\SslPlugin\Cpanel\UapiException::class, static fn () => $uapi->call($module, $function, $arguments));
+            check(str_contains($e->getMessage(), 'update cPanel'), 'says what to do');
+            check(!str_contains((string)file_get_contents($dir . '/argv'), 'secret'), 'nothing private on any command line');
+            array_map('unlink', glob($dir . '/*') ?: []);
+            rmdir($dir);
+        }
+        $reset();
+    },
 ];

@@ -75,6 +75,9 @@ package has a new name): run the install script once.
 - cPanel's own PHP (`/usr/local/cpanel/3rdparty/bin/php`); 8.4 for the update signature check.
 - Outgoing HTTPS from the server to the certificate service.
 - cron (the scheduler runs every ten minutes).
+- A `uapi` command that reads its arguments from standard input (cPanel 138 does). Where it does not, the
+  background job refuses every step that would put a private key or an order token on a command line, and the
+  WHM overview shows a warning; update cPanel & WHM then.
 
 ## Install, update, remove
 

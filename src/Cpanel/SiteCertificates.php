@@ -56,15 +56,26 @@ final class SiteCertificates implements \SslPlugin\Panel\Sites
     /**
      * Installs the certificate on the website (and with it on the mail and service names cPanel ties to the site).
      *
+     * The private key is not sent when cPanel already holds it: install_ssl finds the key that fits the certificate
+     * in the account's own key store, and the keys of this plugin's orders are made there. Only when that fails
+     * (a key made outside cPanel, as for an ACME certificate) does the key go along in a second call.
+     *
      * @throws UapiException with cPanel's own reason
      */
     public function install(string $domain, string $certificate, string $key, string $chain): void
     {
-        $arguments = ['domain' => $domain, 'cert' => $certificate, 'key' => $key];
+        $arguments = ['domain' => $domain, 'cert' => $certificate];
         if ($chain !== '') {
             $arguments['cabundle'] = $chain;
         }
-        $this->uapi->call('SSL', 'install_ssl', $arguments);
+        try {
+            $this->uapi->call('SSL', 'install_ssl', $arguments);
+        } catch (UapiException $e) {
+            if ($key === '') {
+                throw $e;
+            }
+            $this->uapi->call('SSL', 'install_ssl', $arguments + ['key' => $key]);
+        }
     }
 
     /**

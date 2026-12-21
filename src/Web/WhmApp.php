@@ -134,6 +134,7 @@ final class WhmApp
             'scheduled'        => is_file($this->cronFile),
             'credentials'      => (static fn (Credentials $c): array => ['live' => $c->pair(Environment::PRODUCTION) !== null, 'test' => $c->pair(Environment::SANDBOX) !== null])(Credentials::load($this->credentialsFile)),
             'autossl_replaces' => self::autosslReplaces($this->autosslFile),
+            'uapi_input'       => \SslPlugin\Whm\UapiInput::reads($this->cpanelVersionFile),
         ];
         $body = Diagnostics::text($server, Settings::current($this->settingsFile), Overview::load($this->indexFile), LogBook::read($this->logDir, '', true, Diagnostics::PROBLEMS));
 
@@ -193,6 +194,7 @@ final class WhmApp
             'scheduled' => is_file($this->cronFile),
             'sandbox'   => Settings::current($this->settingsFile)['environment'] === 'sandbox',
             'autosslReplaces' => self::autosslReplaces($this->autosslFile),
+            'unsafeUapi' => \SslPlugin\Whm\UapiInput::reads($this->cpanelVersionFile) === false,
             'version'   => Version::current(),
             'newVersion' => ($state = $this->updates()->state())['available'] ? (string)$state['latest'] : '',
             'oldPlugin' => $this->oldPluginHere(),

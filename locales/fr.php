@@ -610,6 +610,7 @@ return [
     'cPanel could not complete {call}.' => 'cPanel n\'a pas pu exécuter {call}.',
     'cPanel created no certificate request.' => 'cPanel n\'a créé aucune demande de certificat.',
     'cPanel created no private key.' => 'cPanel n\'a créé aucune clé privée.',
+    'This server\'s cPanel cannot take private data from a background task safely, so this step was not carried out. Please ask your hosting provider to update cPanel.' => 'Le cPanel de ce serveur ne peut pas recevoir de données privées d\'une tâche de fond en toute sécurité ; cette étape n\'a donc pas été effectuée. Demandez à votre hébergeur de mettre cPanel à jour.',
     'cPanel did not answer {call} in time.' => 'cPanel n\'a pas répondu à {call} à temps.',
     'cPanel no longer has the private key of this certificate.' => 'cPanel ne possède plus la clé privée de ce certificat.',
     'http://{site} opens without HTTPS again. {panel} applies the change within about a minute.' => 'http://{site} s\'ouvre de nouveau sans HTTPS. {panel} applique la modification en une minute environ.',
