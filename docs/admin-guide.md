@@ -18,7 +18,7 @@ the name, links and update channel in WHM.
 
 ## Coming from AutoInstall SSL 3.x
 
-This is the next AutoInstall SSL: version 4.0.0 follows 3.8.1 and is installed over 3.x as an update.
+This is the next AutoInstall SSL: version 4.0.1 follows 3.8.1 and is installed over 3.x as an update.
 It has the same ID as version 3.x (`autoinstallssl`), so it is installed **in place of** 3.x: the two cannot run
 side by side. Version 3.x gets no further updates.
 
