@@ -145,13 +145,32 @@ sub _get_acme ($self) {    ## no critic qw(Proto)
 #----------------------------------------------------------------------
 # provider interface
 
-# CAA: the registrable name of the ACME server's host (acme.example-ca.com -> example-ca.com)
+# CAA: the domain of the authority that really issues. Set in WHM ("CAA domain"), known from the ACME server's host,
+# or else the host's last two labels (acme.example-ca.com -> example-ca.com)
+my @KNOWN_CAA = (
+    [ 'sectigo.com'     => 'sectigo.com' ],
+    [ 'zerossl.com'     => 'sectigo.com' ],
+    [ 'digicert.com'    => 'digicert.com' ],
+    [ 'letsencrypt.org' => 'letsencrypt.org' ],
+    [ 'buypass.com'     => 'buypass.com' ],
+    [ 'globalsign.com'  => 'globalsign.com' ],
+    [ 'ssl.com'         => 'ssl.com' ],
+    [ 'pki.goog'        => 'pki.goog' ],
+);
+
 sub CAA_STRING ($self) {    ## no critic qw(Proto)
-    my $s = eval { _settings() } or return 'invalid.invalid';
+    my $s   = eval { _settings() } or return 'invalid.invalid';
+    my $caa = lc( $s->{'caa'} // '' );
+    return $caa if length $caa <= 253 && $caa =~ m{\A[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+\z};
     my ($host) = _host_and_path( $s->{'directory'} );
+    $host = lc $host;
     $host =~ s/:[0-9]+\z//;
-    my @labels = split /\./, lc $host;
-    return @labels > 2 ? join( '.', @labels[ -2, -1 ] ) : lc $host;
+    for my $known (@KNOWN_CAA) {
+        my ( $suffix, $issuer ) = @{$known};
+        return $issuer if $host eq $suffix || $host =~ m{\.\Q$suffix\E\z};
+    }
+    my @labels = split /\./, $host;
+    return @labels > 2 ? join( '.', @labels[ -2, -1 ] ) : $host;
 }
 
 sub SPECS {
