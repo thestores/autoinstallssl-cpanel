@@ -14,6 +14,7 @@ require '/usr/local/cpanel/3rdparty/autoinstallssl/src/Autoload.php';
 use SslPlugin\Branding\Logo;
 use SslPlugin\Config;
 use SslPlugin\View\View;
+use SslPlugin\Web\AfterPost;
 use SslPlugin\Web\FormGuard;
 use SslPlugin\Web\WhmApp;
 
@@ -88,7 +89,18 @@ try {
         echo $file['body'];
         exit;
     }
-    $content = $app->handle((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'), $_GET, $_POST, $uploads);
+    // Post/Redirect/Get: the page a form produced is shown by GET, so a reload never sends the form again
+    $method  = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+    $after   = AfterPost::fromEnvironment('/var/cpanel/autoinstallssl');
+    $kept    = $method === 'GET' ? $after->take($_GET[AfterPost::PARAM] ?? null) : null;
+    $query   = $_GET;
+    unset($query[AfterPost::PARAM]);
+    $content = $kept ?? $app->handle($method, $query, $_POST, $uploads);
+    if ($method === 'POST' && ($id = $after->keep($content)) !== '') {
+        header('Location: ' . AfterPost::url(WhmApp::SELF, $query, $id), true, 303);
+        header('Cache-Control: no-store, private');
+        exit;
+    }
 } catch (Throwable $e) {
     error_log('autoinstallssl: ' . get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
     $content = $view->render('cpanel/problem', ['title' => 'Something went wrong', 'text' => 'The page could not be shown.', 'code' => 'WHM-PAGE']);

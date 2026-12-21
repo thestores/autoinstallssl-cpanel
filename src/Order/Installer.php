@@ -136,6 +136,9 @@ final class Installer
         $results = [];
         foreach ($sites as $site) {
             $results[$site] = $this->installOn($site, $bundle, $key);
+            // many websites take longer than RUNNING_FOR: each one done shows the install is still running, so a
+            // page or the background job does not start a second one beside it
+            $this->stillRunning($recordId, $trace);
         }
         unset($key);
 
@@ -180,6 +183,21 @@ final class Installer
         Renewal::retire($this->store, $record);
 
         return ['record' => $record, 'sites' => $results];
+    }
+
+    private function stillRunning(string $recordId, string $trace): void
+    {
+        try {
+            $this->store->update(static function (StoreData $data) use ($recordId, $trace): void {
+                $record = $data->get($recordId);
+                if ($record !== null && ($record->operation['name'] ?? '') === self::OPERATION && ($record->operation['trace_id'] ?? '') === $trace) {
+                    $record->operation['started_at'] = time();
+                    $data->put($record);
+                }
+            });
+        } catch (\SslPlugin\Store\StoreException $e) {
+            // the time window still holds; the next website tries again
+        }
     }
 
     /**
@@ -399,6 +417,13 @@ final class Installer
                 }
             }
             if (!self::covers($names, $site)) {
+                continue;
+            }
+            // a website this certificate never reached (it failed there) and that still has the certificate it had
+            // before ours: not a choice of the owner, so the install is tried there again
+            $since = (int)($record->installed['installed_at'] ?? 0);
+            if ($since > 0 && !in_array($site, (array)($record->installed['sites'] ?? []), true) && !isset($record->away[$site])
+                && (int)($data['validFrom_time_t'] ?? 0) <= $since) {
                 continue;
             }
             $issuer = $data['issuer']['O'] ?? ($data['issuer']['CN'] ?? '');

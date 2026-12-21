@@ -45,10 +45,14 @@ final class AcmeException extends \RuntimeException
         return new self($detail !== '' ? $detail : 'The ACME server refused the request (' . ($type !== '' ? $type : 'HTTP ' . $status) . ').', $type, $status, array_values(array_unique($names)));
     }
 
-    /** The server refused names because they are not part of the subscription (as opposed to a passing problem). */
+    /**
+     * The server refused names because they are not part of the subscription (as opposed to a passing problem).
+     * "unauthorized" counts only when the server names the names: without them it is about the account (EAB keys
+     * that ran out or were withdrawn), and leaving names out would only hide that.
+     */
     public function namesNotAllowed(): bool
     {
-        return in_array($this->type, ['rejectedIdentifier', 'unauthorized'], true)
+        return $this->type === 'rejectedIdentifier' || ($this->type === 'unauthorized' && $this->names !== [])
             || ($this->type === 'malformed' && $this->names !== [] && stripos($this->getMessage(), 'identifier') !== false);
     }
 }

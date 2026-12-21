@@ -13,6 +13,7 @@ use SslPlugin\Panel\ProofException;
 use SslPlugin\Panel\ProofFiles;
 use SslPlugin\Panel\ProofNames;
 use SslPlugin\Panel\ProofZones;
+use SslPlugin\Panel\SharedProofFiles;
 use SslPlugin\Store\AccountStore;
 use SslPlugin\Store\Record;
 use SslPlugin\Store\StoreData;
@@ -57,6 +58,8 @@ final class Prover
 
     /** true while the order is read again after such an ask, so it happens once per run */
     private bool $rereading = false;
+    /** @var list<array<string,mixed>> proofs this run replaced with new ones */
+    private array $replaced = [];
     /** the mailbox the approval e-mail goes to when the plugin changes the way by itself */
     public const FALLBACK_BOX = 'admin';
     private const CHANGED_NOTE = 'The DNS record was not confirmed in time, so we changed the way to an approval e-mail.';
@@ -184,6 +187,13 @@ final class Prover
         $open    = [];
         $dnsRows = [];
         $reread  = false;
+        // the names each validation file proves: one file of Sectigo or DigiCert usually stands for the whole order
+        $byFile  = [];
+        foreach ($snapshot->domains as $domain) {
+            if ($domain->isAutomatic() && $domain->fileName !== '' && !$domain->isValidated()) {
+                $byFile[$domain->fileName][] = $domain->name;
+            }
+        }
 
         foreach ($snapshot->domains as $domain) {
             $row = ['name' => $domain->name, 'method' => $domain->method, 'state' => self::STATE_WAITING, 'note' => ''];
@@ -194,12 +204,10 @@ final class Prover
                 try {
                     $this->client->changeValidation(Token::parse($record->token), $domain->name, DomainState::METHOD_DNS);
                     $reread = true;
+                    $rows[] = $row; // this name only: it is placed once the order is read again
+                    continue;
                 } catch (GatewayException $e) {
                     $waits[$domain->name] = ['method' => 'http', 'since' => $now]; // stays with the file
-                }
-                if ($reread) {
-                    $rows[] = $row;
-                    continue;
                 }
             }
             if ($domain->isValidated() || isset($confirmed[$domain->name])) {
@@ -220,7 +228,7 @@ final class Prover
                 $proof = $this->dnsProof($domain, $row);
                 $fresh = $this->remember($proofs, $domain->name, $proof) || $fresh;
             } elseif ($domain->isAutomatic()) {
-                $proof = $this->fileProof($domain, $row);
+                $proof = $this->fileProof($domain, $row, $byFile[$domain->fileName] ?? [$domain->name]);
                 $new   = $this->remember($proofs, $domain->name, $proof);
                 $fresh = $new || $fresh;
                 if ($proof !== null && ($new || $ask)) {
@@ -315,6 +323,7 @@ final class Prover
                 }
             });
         }
+        $this->dropReplaced($proofs);
 
         // what was asked for usually comes at once: read the order again and place it in this same run
         if ($reread && !$this->rereading) {
@@ -366,23 +375,51 @@ final class Prover
         if ($record === null || ($record->proofs ?? []) === []) {
             return;
         }
-        foreach ($record->proofs as $proof) {
-            if (!is_array($proof)) {
-                continue;
+        $left = [];
+        foreach ($record->proofs as $name => $proof) {
+            if (is_array($proof) && !$this->takeAway($proof) && time() - (int)($proof['placed_at'] ?? 0) < self::KEEP_TRYING) {
+                $left[$name] = $proof; // tried again with the next cleanup
             }
+        }
+        $this->store->update(static function (StoreData $data) use ($recordId, $left): void {
+            $current = $data->get($recordId);
+            if ($current !== null) {
+                $current->proofs = $left === [] ? null : $left;
+                $data->put($current);
+            }
+        });
+    }
+
+    /** how long a proof that could not be taken away is tried again (seconds since it was placed) */
+    private const KEEP_TRYING = 7 * 86400;
+
+    /** @param array<string,mixed> $proof @return bool false when it could not be taken away now */
+    private function takeAway(array $proof): bool
+    {
+        try {
             if (($proof['kind'] ?? '') === 'file') {
                 $this->files->remove((string)($proof['path'] ?? ''));
             } elseif (($proof['kind'] ?? '') === 'dns') {
                 $this->dns->remove((string)($proof['zone'] ?? ''), (string)($proof['host'] ?? ''), (string)($proof['type'] ?? ''), (string)($proof['value'] ?? ''));
             }
+
+            return true;
+        } catch (ProofException | \SslPlugin\Panel\PanelException $e) {
+            return false;
         }
-        $this->store->update(static function (StoreData $data) use ($recordId): void {
-            $current = $data->get($recordId);
-            if ($current !== null) {
-                $current->proofs = null;
-                $data->put($current);
+    }
+
+    /** Takes away proofs a name no longer uses (the authority gave a new file or value), unless another name still does. */
+    private function dropReplaced(array $proofs): void
+    {
+        $inUse = static fn (array $p): string => ($p['kind'] ?? '') === 'file' ? 'file|' . ($p['path'] ?? '') : 'dns|' . ($p['zone'] ?? '') . '|' . ($p['host'] ?? '') . '|' . ($p['type'] ?? '') . '|' . ($p['value'] ?? '');
+        $now   = array_map($inUse, array_filter($proofs, 'is_array'));
+        foreach ($this->replaced as $old) {
+            if (!in_array($inUse($old), $now, true)) {
+                $this->takeAway($old);
             }
-        });
+        }
+        $this->replaced = [];
     }
 
     /**
@@ -425,18 +462,34 @@ final class Prover
 
     /**
      * @param array<string,mixed> $row filled in for the page
+     * @param string[] $sameFile every name of the order this very file proves
      * @return array<string,mixed>|null what was placed, null when nothing was
      */
-    private function fileProof(DomainState $domain, array &$row): ?array
+    private function fileProof(DomainState $domain, array &$row, array $sameFile): ?array
     {
         if ($domain->fileName === '' || $domain->value === '') {
             return null; // the authority has not handed out the file yet
         }
         $row['file'] = ['name' => $domain->fileName, 'content' => $domain->value, 'url' => ProofNames::url($domain->name, $domain->fileName)];
+        if (!ProofNames::fileAllowed($domain->fileName, $domain->value)) {
+            $row['state'] = self::STATE_MANUAL;
+            $row['note']  = Lang::t('The certificate authority sent a validation file the plugin does not place on its own. Check it before you place it by hand, or choose "Use another way".');
+
+            return null;
+        }
         $owner       = str_starts_with($domain->name, '*.') ? null : $this->domains->owner($domain->name);
         if ($owner === null) {
             $row['state'] = self::STATE_MANUAL;
             $row['note']  = Lang::t('This name is not a website of this account, so the file has to be placed where the website is hosted.');
+
+            return null;
+        }
+        $others = $this->files instanceof SharedProofFiles ? $this->files->strangers($domain->fileName, $sameFile) : [];
+        if ($others !== []) {
+            // the server shows this folder on every website: the file would prove another customer's website too
+            $row['state'] = self::STATE_MANUAL;
+            $row['note']  = Lang::t('This file would also prove {names} on this server, which are not your websites, so it was not put in place. Please use a DNS record for this certificate.', ['names' => implode(', ', $others)]);
+            unset($row['file']);
 
             return null;
         }
@@ -477,6 +530,12 @@ final class Prover
         $host = ProofNames::fullHost($domain->dnsHost, $domain->name);
         $type = $domain->dnsType !== '' ? $domain->dnsType : (str_starts_with($host, '_') && preg_match('/^[a-z0-9._-]+\.[a-z]{2,}\.?$/i', $domain->value) ? 'CNAME' : 'TXT');
         $row['dns'] = ['host' => $host, 'type' => $type, 'value' => $domain->value];
+        if (!ProofNames::dnsAllowed($host, $type, $domain->value, $domain->name)) {
+            $row['state'] = self::STATE_MANUAL;
+            $row['note']  = Lang::t('The certificate authority sent a DNS record the plugin does not add on its own. Check it before you add it by hand, or choose "Use another way".');
+
+            return null;
+        }
 
         $base      = str_starts_with($domain->name, '*.') ? substr($domain->name, 2) : $domain->name;
         $authority = $this->domains->owner($domain->name) === null ? ['zone' => '', 'local' => false] : $this->dns->authority($base);
@@ -530,6 +589,9 @@ final class Prover
         unset($known['placed_at']);
         if ($known === $proof) {
             return false;
+        }
+        if ($known !== []) {
+            $this->replaced[] = $known; // taken away once this run's proofs are saved
         }
         $proofs[$name] = $proof + ['placed_at' => time()];
 

@@ -146,4 +146,23 @@ return [
         same(GatewayException::KIND_TOKEN, $e->kind);
         check(!file_exists($dir . '/.sslplugin'), 'nothing saved');
     },
+    'an answer with a status word not known here changes nothing but the status shown' => static function (): void {
+        $record               = \SslPlugin\Store\Record::create();
+        $record->stage        = Snapshot::STAGE_PENDING;
+        $record->keyId        = 'key-1';
+        $record->pendingSince = time() - 30000;
+        $record->waits        = ['example.tld' => ['since' => time() - 30000]];
+        $record->mailed       = ['example.tld' => ['to' => 'admin@example.tld', 'at' => time() - 100]];
+        $odd = Snapshot::fromGateway(['order' => ['id' => 7, 'status' => 'mystery'], 'items' => [['type' => 'certificate', 'product_id' => 'p', 'vendor' => ['status' => 'something new'], 'domains' => []]]]);
+        same(Snapshot::STAGE_UNKNOWN, $odd->stage);
+        Redeemer::apply($record, $odd);
+        same(Snapshot::STAGE_PENDING, $record->stage, 'still waiting');
+        check($record->pendingSince > 0 && $record->pendingSince <= time() - 30000, 'the wait is not restarted');
+        check($record->waits !== null && $record->mailed !== null, 'the DNS wait and the switch to e-mail are kept');
+        same('something new', $record->vendorStatus);
+
+        $fresh = \SslPlugin\Store\Record::create();
+        Redeemer::apply($fresh, $odd);
+        same(Snapshot::STAGE_UNKNOWN, $fresh->stage, 'a record with no stage yet takes it as it is');
+    },
 ];

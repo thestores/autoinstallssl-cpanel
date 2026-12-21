@@ -136,6 +136,8 @@ final class Downloads
             throw new DownloadException(Lang::t('The certificate could not be fetched from the certificate service.') . ' ' . $e->getMessage());
         } catch (InstallException $e) {
             throw new DownloadException(Lang::t('The certificate files from the certificate service could not be read.'));
+        } catch (\SslPlugin\Gateway\InvalidTokenException $e) {
+            throw new DownloadException(Lang::t('The certificate could not be fetched from the certificate service.') . ' ' . $e->getMessage());
         }
 
         return ['fingerprint' => $bundle->fingerprint, 'certificate' => $bundle->certificate, 'key' => '', 'chain' => $bundle->chain];

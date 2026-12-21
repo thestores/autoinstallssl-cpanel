@@ -37,12 +37,17 @@ final class Enroller
      */
     public function enroll(string $recordId, EnrollRequest $request): Record
     {
-        $trace  = TraceId::current();
+        $trace = TraceId::current();
+        if (($this->store->read()->get($recordId)?->operation['name'] ?? '') === self::OPERATION) {
+            // never a second order while the first is not accounted for: it may have been placed with its own key
+            $this->settle($recordId);
+        }
         $record = $this->change($recordId, static function (Record $r) use ($request, $trace): void {
             if ($r->stage !== Snapshot::STAGE_NEW) {
                 throw new EnrollException(Lang::t('This certificate is already set up.'));
             }
-            if ($r->operation !== null && ($r->operation['name'] ?? '') === self::OPERATION && time() - (int)($r->operation['started_at'] ?? 0) < 300) {
+            if ($r->operation !== null && ($r->operation['name'] ?? '') === self::OPERATION) {
+                // still open after settle(): too recent, or whether it was placed cannot be told yet
                 throw new EnrollException(Lang::t('This certificate is being set up right now. Please wait a few minutes before trying again.'));
             }
             $r->begin(self::OPERATION, $trace, ['names' => $request->names(), 'key_type' => $request->keyType]);
@@ -127,9 +132,9 @@ final class Enroller
                 Redeemer::apply($r, $snapshot);
                 $r->finish();
             } elseif (time() - (int)($r->operation['started_at'] ?? 0) >= 300) {
-                // five minutes on and the order is still empty: it was not placed
+                // five minutes on and the order is still empty: it was not placed (its key is kept a while all the same)
                 Redeemer::apply($r, $snapshot);
-                $r->finish();
+                $r->finish(true);
             }
         });
     }

@@ -22,6 +22,7 @@ use SslPlugin\Store\ServerId;
 use SslPlugin\Support\ActivityLog;
 use SslPlugin\Version;
 use SslPlugin\View\View;
+use SslPlugin\Web\AfterPost;
 use SslPlugin\Web\CpanelApp;
 use SslPlugin\Web\FormGuard;
 
@@ -60,7 +61,19 @@ try {
         $cpanel->end();
         exit;
     }
-    $content = $app->handle((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'), $_GET, $_POST);
+    // Post/Redirect/Get: the page a form produced is shown by GET, so a reload never sends the form again
+    $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+    $after  = AfterPost::fromEnvironment($store->directory());
+    $kept   = $method === 'GET' ? $after->take($_GET[AfterPost::PARAM] ?? null) : null;
+    $query  = $_GET;
+    unset($query[AfterPost::PARAM]);
+    $content = $kept ?? $app->handle($method, $query, $_POST);
+    if ($method === 'POST' && ($id = $after->keep($content)) !== '') {
+        header('Location: ' . AfterPost::url(CpanelApp::SELF, $query, $id), true, 303);
+        header('Cache-Control: no-store, private');
+        $cpanel->end();
+        exit;
+    }
 } catch (Throwable $e) {
     // never a blank page or a PHP error for the customer; the detail goes to cPanel's error log
     error_log('autoinstallssl: ' . get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());

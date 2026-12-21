@@ -13,7 +13,7 @@
  * @var array<string,string> $credentialCodes   production|sandbox => the saved Partner Code
  * @var array<string,string> $credentialErrors  field => message
  * @var string $acmeHint  the saved ACME subscription (server + end of the key ID), '' when none
- * @var array<string,string> $acmeValues  acme_directory, acme_kid as shown in the form
+ * @var array<string,string> $acmeValues  acme_directory, acme_kid, acme_caa as shown in the form
  * @var array<string,string> $acmeErrors  field => message
  * @var bool $acmeProvider  the AutoSSL provider is installed
  * @var bool $acmeActive  AutoSSL uses it
@@ -90,7 +90,7 @@ $problem = static fn (string $key): string => isset($errors[$key]) ? '<p class="
             <p class="sp-help"><strong>Not available here:</strong> AutoSSL providers cannot be added on this server: cPanel's Let's Encrypt provider, which this one builds on, is not installed.</p>
 <?php endif; ?>
             <p class="sp-help">Now: <?= $e(($acmeHint ?? '') !== '' ? 'saved (' . $acmeHint . ')' : 'no subscription saved') ?><?= !empty($acmeActive) ? $e(' - AutoSSL uses it.') : $e(' - AutoSSL does not use it.') ?></p>
-<?php foreach (['acme_directory' => ['ACME server address', 'text', 300, 'https://'], 'acme_kid' => ['EAB key ID', 'text', 200, ''], 'acme_hmac' => ['EAB HMAC key', 'password', 400, '']] as $field => [$label, $type, $max, $placeholder]):
+<?php foreach (['acme_directory' => ['ACME server address', 'text', 300, 'https://'], 'acme_kid' => ['EAB key ID', 'text', 200, ''], 'acme_hmac' => ['EAB HMAC key', 'password', 400, ''], 'acme_caa' => ['CAA domain of the certificate authority (optional)', 'text', 253, 'sectigo.com']] as $field => [$label, $type, $max, $placeholder]):
     $acmeBad = isset($acmeErrors[$field]) ? ' sp-input--bad' : '';
     $acmeValue = $type === 'password' ? '' : (string)($acmeValues[$field] ?? '');
     if ($type === 'password' && ($acmeHint ?? '') !== '') {
@@ -100,6 +100,9 @@ $problem = static fn (string $key): string => isset($errors[$key]) ? '<p class="
             <div>
                 <label class="sp-label" for="sp-<?= $e($field) ?>"><?= $e($label) ?></label>
                 <input class="sp-input<?= $acmeBad ?>" id="sp-<?= $e($field) ?>" name="<?= $e($field) ?>" type="<?= $e($type) ?>" maxlength="<?= (int)$max ?>" autocomplete="<?= $type === 'password' ? 'new-password' : 'off' ?>" spellcheck="false" value="<?= $e($acmeValue) ?>" placeholder="<?= $e($placeholder) ?>">
+<?php if ($field === 'acme_caa'): ?>
+                <p class="sp-help">AutoSSL leaves out domains whose CAA record does not allow this authority. Leave it empty when the ACME server belongs to the authority itself (such as acme.sectigo.com); enter it when the server is your seller's, for example sectigo.com or digicert.com.</p>
+<?php endif; ?>
 <?php if (isset($acmeErrors[$field])): ?>
                 <p class="sp-error"><?= $e($acmeErrors[$field]) ?></p>
 <?php endif; ?>

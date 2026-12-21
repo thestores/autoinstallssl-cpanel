@@ -36,6 +36,8 @@ final class AcmeIssuer
     public const FAILED_TTL  = 86400;
     /** an installed certificate from here is looked at on the website this often */
     public const LOOK_EVERY  = 21600;
+    /** an installed certificate from here that cannot be seen on its website is counted as gone after this long */
+    public const EMPTY_FOR   = 3600;
     private const MAX_PER_RUN = 3;
     private const PROOF_WAIT  = 120;
     private const ISSUE_WAIT  = 300;
@@ -194,12 +196,19 @@ final class AcmeIssuer
             if (count($done) >= self::MAX_PER_RUN) {
                 break;
             }
-            if (!$row['on'] || $row['taken'] || $row['next_try'] > ($this->now)() || !$this->due($row)) {
+            if (!$row['on'] || $row['taken'] || $row['next_try'] > ($this->now)()) {
                 continue;
             }
             $website = $row['website'];
+            $pending = $this->pending($website);
+            if ($pending === null && !$this->due($row)) {
+                continue;
+            }
             try {
-                $result = $this->issue($client, $website, array_values(array_diff($row['names'], array_keys($row['left_out']))));
+                // a certificate issued earlier whose install failed is installed again, never ordered again
+                $result = $pending !== null
+                    ? $this->installPending($website, $pending)
+                    : $this->issue($client, $website, array_values(array_diff($row['names'], array_keys($row['left_out']))));
                 $this->changeSite($website, ['problem' => '', 'next_try' => 0] + $result);
                 $done[] = ['website' => $website, 'result' => isset($result['serial']) ? 'issued' : 'kept'];
             } catch (AcmeException | \SslPlugin\Panel\PanelException | \InvalidArgumentException $e) {
@@ -224,8 +233,19 @@ final class AcmeIssuer
             && (int)($site['not_after'] ?? 0) - $now > self::RENEW_DAYS * 86400 && array_diff($wanted, (array)($site['names'] ?? [])) === []) {
             return false; // ours, looked at lately, far from its end and complete: no call to the panel
         }
-        $ours = ($site['fingerprint'] ?? '') !== '' && $this->sites->fingerprint($row['website']) === $site['fingerprint'];
-        $this->changeSite($row['website'], ['looked_at' => $now] + ($ours ? [] : ['fingerprint' => '']));
+        $served = ($site['fingerprint'] ?? '') !== '' ? $this->sites->fingerprint($row['website']) : '';
+        $ours   = ($site['fingerprint'] ?? '') !== '' && $served === $site['fingerprint'];
+        if (($site['fingerprint'] ?? '') !== '' && $served === '') {
+            // nothing read: the panel may just not have answered. Ours stays ours until the website has shown no
+            // certificate for EMPTY_FOR, so a passing hiccup never orders a certificate that is still in place.
+            $since = (int)($site['empty_since'] ?? 0);
+            if ($since === 0 || $now - $since < self::EMPTY_FOR) {
+                $this->changeSite($row['website'], ['empty_since' => $since === 0 ? $now : $since]);
+
+                return false;
+            }
+        }
+        $this->changeSite($row['website'], ['looked_at' => $now, 'empty_since' => 0] + ($ours ? [] : ['fingerprint' => '']));
 
         return !$ours || (int)($site['not_after'] ?? 0) - $now <= self::RENEW_DAYS * 86400 || array_diff($wanted, (array)($site['names'] ?? [])) !== [];
     }
@@ -275,9 +295,7 @@ final class AcmeIssuer
         if (!is_array($parsed)) {
             throw new AcmeException('The certificate the ACME server sent could not be read.');
         }
-        $this->sites->install($website, $leaf, $key, implode("\n", $chain));
-
-        return [
+        $result = [
             'fingerprint' => CertBundle::fingerprintOf($leaf),
             'serial'      => strtolower((string)($parsed['serialNumberHex'] ?? '')),
             'not_after'   => (int)($parsed['validTo_time_t'] ?? 0),
@@ -285,6 +303,47 @@ final class AcmeIssuer
             'issued_at'   => ($this->now)(),
             'looked_at'   => ($this->now)(),
         ];
+        // kept before the install: if the install fails, the next run installs this one instead of ordering again
+        $pending = $result + ['certificate' => $leaf, 'key' => $key, 'chain' => implode("\n", $chain)];
+        $this->changeSite($website, ['pending' => $pending]);
+
+        return $this->installPending($website, $pending);
+    }
+
+    /**
+     * A certificate issued here that still waits for its install, while it has more than RENEW_DAYS left; one closer to
+     * its end is dropped (a new one is ordered instead).
+     *
+     * @return array<string,mixed>|null
+     */
+    private function pending(string $website): ?array
+    {
+        $pending = $this->state()['sites'][$website]['pending'] ?? null;
+        if ($pending === null) {
+            return null;
+        }
+        if (!is_array($pending) || !is_string($pending['certificate'] ?? null) || !is_string($pending['key'] ?? null)
+            || (int)($pending['not_after'] ?? 0) - ($this->now)() <= self::RENEW_DAYS * 86400) {
+            $this->changeSite($website, ['pending' => null]);
+
+            return null;
+        }
+
+        return $pending;
+    }
+
+    /**
+     * Installs a kept certificate on the website.
+     *
+     * @param array<string,mixed> $pending
+     * @return array<string,mixed> what to keep for the website
+     * @throws \SslPlugin\Panel\PanelException when the panel refuses it (it stays kept for the next try)
+     */
+    private function installPending(string $website, array $pending): array
+    {
+        $this->sites->install($website, (string)$pending['certificate'], (string)$pending['key'], (string)($pending['chain'] ?? ''));
+
+        return ['pending' => null, 'empty_since' => 0, 'looked_at' => ($this->now)()] + array_diff_key($pending, ['certificate' => 0, 'key' => 0, 'chain' => 0]);
     }
 
     /**
@@ -308,7 +367,7 @@ final class AcmeIssuer
                         try {
                             $client->newOrder([$name]);
                         } catch (AcmeException $one) {
-                            if ($one->namesNotAllowed()) {
+                            if ($one->namesNotAllowed() || $one->type === 'unauthorized') { // one name asked: it is about that name
                                 $bad[] = $name;
                             }
                         }
@@ -381,7 +440,11 @@ final class AcmeIssuer
             }
         } finally {
             foreach ($placed as $path) {
-                $this->proofs->remove($path);
+                try {
+                    $this->proofs->remove($path);
+                } catch (\SslPlugin\Panel\ProofException $e) {
+                    // a leftover challenge file harms nothing
+                }
             }
         }
 

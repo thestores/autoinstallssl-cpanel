@@ -469,14 +469,17 @@ final class Relay
         return is_array($data) ? $data : [];
     }
 
-    /** Read-change-write under a lock, root-only files */
+    /**
+     * Read-change-write under a lock, root-only files. The new content goes to a temporary file that then takes
+     * the old one's place, so readJson(), which takes no lock, never sees a half-written file.
+     */
     private function updateJson(string $name, \Closure $change): void
     {
         if (!is_dir($this->dir) && !@mkdir($this->dir, 0700, true)) {
             return;
         }
         $old    = umask(0077);
-        $handle = @fopen($this->dir . '/' . $name, 'c+');
+        $handle = @fopen($this->dir . '/' . $name . '.lock', 'c');
         umask($old);
         if ($handle === false) {
             return;
@@ -485,12 +488,14 @@ final class Relay
             if (!flock($handle, LOCK_EX)) {
                 return;
             }
-            $data = json_decode((string)stream_get_contents($handle), true);
-            $data = $change(is_array($data) ? $data : []);
-            ftruncate($handle, 0);
-            rewind($handle);
-            fwrite($handle, (string)json_encode($data, JSON_UNESCAPED_SLASHES));
-            fflush($handle);
+            $data = $change($this->readJson($name));
+            $temp = $this->dir . '/.' . $name . '.' . bin2hex(random_bytes(4));
+            $old  = umask(0077);
+            $ok   = @file_put_contents($temp, (string)json_encode($data, JSON_UNESCAPED_SLASHES)) !== false;
+            umask($old);
+            if (!$ok || !@rename($temp, $this->dir . '/' . $name)) {
+                @unlink($temp);
+            }
             flock($handle, LOCK_UN);
         } finally {
             fclose($handle);

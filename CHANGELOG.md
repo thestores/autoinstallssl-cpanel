@@ -3,10 +3,50 @@
 Short public list. 0.41.0 is the first signed release package (self-update); earlier versions were development
 versions installed with `packaging/install.sh`.
 
-## 4.1.1 – not released yet
+## 4.1.1 – 2026-12-21
 - Changed: the background job now runs every 5 minutes instead of every 10, so an order waiting for its
   certificate is looked at every 5 minutes and a new certificate is installed sooner. An installed certificate is
   still looked at once a day. The update writes the new schedule by itself.
+- Changed: a validation file or DNS record is placed automatically only in the forms certificate authorities use
+  (a short .txt file; a record on a name starting with "_" or a TXT on the name itself). Anything else is shown to
+  place by hand.
+- Fixed: one certificate with an unexpected error no longer stops the background run for the other certificates of
+  the account; the error is written to the activity log.
+- Fixed (ACME subscription): a certificate whose install failed is installed again later instead of being ordered
+  again every hour, and a website the panel could not read for a moment no longer gets a new certificate.
+- Fixed: sending the order form again after an unconfirmed order first checks whether that order was placed, so its
+  key is never lost; the key of an order or replacement given up without a clear answer is kept for a week, in case
+  the certificate authority still issues for it.
+- Fixed: an answer with a status word the plugin does not know no longer resets the waiting time and the switch from
+  DNS to e-mail.
+- Fixed: a website the first install failed on, which still has the certificate it had before, is tried again on the
+  daily look instead of being taken for the owner's own choice; a certificate on no website is not replaced
+  automatically.
+- Faster background runs on large servers: accounts that never used the plugin are skipped, and an account with
+  nothing to look after no longer asks cPanel anything.
+- Fixed: a background run that overran its time is now really stopped, instead of running on into the next one.
+- Fixed (move from 3.x): an order whose 3.x entry could not be marked as moved is reported as failed and tried again,
+  and a 3.x order list cut short by a crash is no longer taken for an empty one (its folder is then never deleted).
+- Fixed (move from 3.x): a move that stops on an error no longer shows as "moving" in WHM for an hour; the server
+  log says it stopped.
+- Fixed (ACME subscription): when the ACME server no longer accepts the account (keys that ran out or were withdrawn),
+  the website's names are no longer tried one by one and marked as "not on the subscription".
+- New (ACME for AutoSSL): an optional "CAA domain of the certificate authority" in WHM settings, for an ACME server
+  that belongs to the seller rather than the authority. Without it, well-known ACME servers (Sectigo, ZeroSSL,
+  DigiCert and others) now give the right CAA domain; before, a seller's server name was taken for it, and AutoSSL
+  left out domains whose CAA record allowed the real authority.
+- Reloading a page or going back after a form no longer sends the form again (for example a second approval
+  e-mail): pages and WHM settings now show the result by a redirect.
+- Security: the cPanel file writer itself takes only plain .txt validation file names, as a second guard behind the
+  order check.
+- Fixed: validation files and DNS records the plugin could not take away are tried again later (for a week), and a
+  validation file the certificate authority replaced with a new one is removed.
+- Smaller fixes: an entry that is in use now says so instead of "the page was open for too long"; a download with a
+  token that can no longer be read shows a clear reason; long e-mail subjects in other scripts are encoded so every
+  mail program shows them; a logo of more than 3000 pixels a side is refused with a clear reason.
+- Fixed: a long install on many websites is no longer taken for a stopped one, so a second install never starts
+  beside it; the files that keep the state of TSS tokens are written whole, so a page never reads half a file;
+  secret values are masked in the logs.
 
 ## 4.1.0 – 2026-12-21
 - New: for a 64-character token the plugin now reads the rules of the certificate type (DV / OV / EV, whether a

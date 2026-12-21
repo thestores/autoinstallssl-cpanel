@@ -160,11 +160,21 @@ try {
             $log    = new ActivityLog($store()->directory());
             $client = new Client(new CurlTransport(), $mode, $log->gateway(...), $broker());
             $uapi   = new UapiCli();
-            // alert e-mails and saved messages in the account's language, as on its pages
-            \SslPlugin\I18n\Lang::fromAccount($uapi);
             $files  = $store();
             $keys   = new KeyService($uapi, Config::load()->brandName() !== '' ? Config::load()->brandName() : 'SSL plugin');
             $sites  = new AccountDomains($uapi);
+            $acme   = new \SslPlugin\Acme\AcmeIssuer($files->directory(), new CurlTransport(), $sites, new SiteCertificates($uapi), new ProofFile(dirname($files->directory()), ProofFile::ACME_FOLDER));
+            try {
+                if ($files->read()->all() === [] && !$acme->connected()) {
+                    // nothing to look after: done without a single call to cPanel
+                    echo json_encode(['ran' => false, 'certificates' => [], 'log' => $log->recent(100, time() - 7 * 86400)], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), "\n";
+                    exit(0);
+                }
+            } catch (\SslPlugin\Store\StoreException $e) {
+                // the run below meets the same problem and reports it
+            }
+            // alert e-mails and saved messages in the account's language, as on its pages
+            \SslPlugin\I18n\Lang::fromAccount($uapi);
             $job    = new AccountJob(
                 $files,
                 $client,
@@ -175,7 +185,8 @@ try {
                 new Reissuer($client, $files, $keys),
                 new \SslPlugin\Alert\Alerts($files, new \SslPlugin\Alert\SendmailMailer(Config::load()->brandName()), static fn (): string => $sites->contactEmail(), Config::load()),
                 $sites,
-                new \SslPlugin\Acme\AcmeIssuer($files->directory(), new CurlTransport(), $sites, new SiteCertificates($uapi), new ProofFile(dirname($files->directory()), ProofFile::ACME_FOLDER)),
+                $acme,
+                $log,
             );
             $report        = $job->run(in_array('--sites', $argv, true));
             $report['log'] = $log->recent(100, time() - 7 * 86400); // the scheduler keeps a copy for the WHM log page

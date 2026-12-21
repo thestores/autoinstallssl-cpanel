@@ -512,7 +512,11 @@ final class WhmApp
         $directory = $text('acme_directory');
         $kid       = $text('acme_kid');
         $hmac      = AcmeSettings::normaliseHmac($text('acme_hmac'));
+        $caa       = strtolower($text('acme_caa'));
         $errors    = [];
+        if (($error = AcmeSettings::caaError($caa)) !== null) {
+            $errors['acme_caa'] = $error;
+        }
         if (($error = AcmeSettings::directoryError($directory)) !== null) {
             $errors['acme_directory'] = $error;
         }
@@ -520,20 +524,20 @@ final class WhmApp
             $errors['acme_kid'] = $kid === '' ? 'Please enter the EAB key ID of the subscription.' : $error;
         }
         if ($hmac === '' && $now !== null && $now->directory === $directory && $now->kid === $kid) {
-            $next = $now;
+            $next = $now->withCaa($caa);
         } elseif ($hmac === '') {
             $errors['acme_hmac'] = 'Please enter the EAB HMAC key that belongs to this key ID.';
         } elseif (($error = AcmeSettings::hmacError($hmac)) !== null) {
             $errors['acme_hmac'] = $error;
         }
-        $state['acmeValues'] = ['acme_directory' => $directory, 'acme_kid' => $kid];
+        $state['acmeValues'] = ['acme_directory' => $directory, 'acme_kid' => $kid, 'acme_caa' => $caa];
         if ($errors !== []) {
             $state['acmeErrors'] = $errors;
             $state['flash'] = ['tone' => 'danger', 'title' => 'Please check the marked fields', 'text' => 'The ACME subscription was not saved.'];
 
             return $this->view->render('whm/settings', $state);
         }
-        $next ??= new AcmeSettings($directory, $kid, $hmac);
+        $next ??= new AcmeSettings($directory, $kid, $hmac, $caa);
         $found = $this->tryAcmeDirectory($directory);
         if ($found === false) {
             $state['acmeErrors'] = ['acme_directory' => 'No ACME server answers at this address. Please check it against the subscription.'];
@@ -567,7 +571,7 @@ final class WhmApp
     {
         return [
             'acmeHint'     => $acme?->hint() ?? '',
-            'acmeValues'   => ['acme_directory' => $acme?->directory ?? '', 'acme_kid' => $acme?->kid ?? ''],
+            'acmeValues'   => ['acme_directory' => $acme?->directory ?? '', 'acme_kid' => $acme?->kid ?? '', 'acme_caa' => $acme?->caa ?? ''],
             'acmeErrors'   => [],
             'acmeProvider' => is_file($this->acmeProviderFile),
             'acmeActive'   => AcmeSettings::active($this->autosslFile),

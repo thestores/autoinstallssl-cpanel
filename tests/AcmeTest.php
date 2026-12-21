@@ -68,6 +68,16 @@ return [
         $app->handle('POST', ['page' => 'settings'], $post(['acme_directory' => 'https://acme.example-ca.com/v2/DV', 'acme_kid' => 'KeyId_1234', 'acme_hmac' => '']));
         check((new AcmeSettings('https://acme.example-ca.com/v2/DV', 'KeyId_1234', $hmac))->sameKeysAs(AcmeSettings::load($d . '/acme.json')), 'empty HMAC keeps the saved key');
 
+        $html = $app->handle('POST', ['page' => 'settings'], $post(['acme_directory' => 'https://acme.example-ca.com/v2/DV', 'acme_kid' => 'KeyId_1234', 'acme_hmac' => '', 'acme_caa' => 'Sectigo.com']));
+        same('sectigo.com', AcmeSettings::load($d . '/acme.json')->caa, 'CAA domain saved with the kept key');
+        check(str_contains($html, 'CAA sectigo.com') && str_contains($html, 'value="sectigo.com"'), 'shown');
+        check((new AcmeSettings('https://acme.example-ca.com/v2/DV', 'KeyId_1234', $hmac))->sameKeysAs(AcmeSettings::load($d . '/acme.json')), 'key still kept');
+        $html = $app->handle('POST', ['page' => 'settings'], $post(['acme_directory' => 'https://acme.example-ca.com/v2/DV', 'acme_kid' => 'KeyId_1234', 'acme_hmac' => '', 'acme_caa' => 'issue "x"']));
+        check(str_contains($html, 'plain domain name'), 'a CAA record is not a domain');
+        same('sectigo.com', AcmeSettings::load($d . '/acme.json')->caa, 'nothing changed');
+        $app->handle('POST', ['page' => 'settings'], $post(['acme_directory' => 'https://acme.example-ca.com/v2/DV', 'acme_kid' => 'KeyId_1234', 'acme_hmac' => '']));
+        same('', AcmeSettings::load($d . '/acme.json')->caa, 'emptied: taken from the host again');
+
         $html = $app->handle('POST', ['page' => 'settings'], $post(['acme_directory' => 'https://acme.example-ca.com/v2/DV', 'acme_kid' => 'OtherKey', 'acme_hmac' => '']));
         check(str_contains($html, 'Please enter the EAB HMAC key'), 'a new key ID needs its HMAC key');
 

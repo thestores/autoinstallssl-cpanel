@@ -68,6 +68,9 @@ final class Reissuer
         if ($record->foreign !== null || $record->manage === 'elsewhere' || $record->unseenSince > 0) {
             return false; // replaced somewhere else: never automatic, the owner decides
         }
+        if (($record->installed['sites'] ?? null) === []) {
+            return false; // on no website any more (each keeps another certificate): a replacement would go nowhere
+        }
         if (Renewal::retired($record) || Renewal::lastCertificate($record)) {
             // a newer order took over, or this certificate already runs to the end of the order: a replacement
             // could not last a day longer, so the next step is a renewal by the customer, not a reissue
@@ -310,7 +313,8 @@ final class Reissuer
                 Redeemer::apply($r, $snapshot);
             } elseif ($snapshot->stage === Snapshot::STAGE_ENDED || $age >= self::RUNNING_FOR) {
                 Redeemer::apply($r, $snapshot);
-                self::close($r);
+                // given up without a clear "no": the authority may still issue for the new key, so it is kept a while
+                self::close($r, '', $snapshot->stage !== Snapshot::STAGE_ENDED);
             }
         });
     }
@@ -371,14 +375,14 @@ final class Reissuer
     }
 
     /** Closes a step that placed nothing and counts it, so the next automatic attempt waits longer. */
-    private static function close(Record $r, string $why = ''): void
+    private static function close(Record $r, string $why = '', bool $holdKey = false): void
     {
         $r->reissueFailures++;
         $r->reissueTriedAt = time();
         if ($why !== '') {
             $r->lastError = $why;
         }
-        $r->finish();
+        $r->finish($holdKey);
     }
 
     private function fail(string $recordId, ReissueException $e): ReissueException

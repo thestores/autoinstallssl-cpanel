@@ -213,7 +213,7 @@ final class Mover
             }
         });
 
-        $this->old->change($order, static function (array $row): array {
+        $marked = $this->old->change($order, static function (array $row): array {
             $row['is_active']             = 0;
             $row['status']                = 2;
             $row['reissue_error_message'] = self::MARK . ' on ' . gmdate('Y-m-d');
@@ -222,6 +222,10 @@ final class Mover
 
             return $row;
         });
+        if (!$marked) {
+            // 3.x would go on with the order as its own (and the next run would count it again): said, tried again
+            return ['order' => $order, 'domain' => $domain, 'state' => self::FAILED, 'text' => 'Taken over, but the earlier version\'s order list could not be changed, so it still counts the order as its own. The next run tries again.', 'record' => $record->id];
+        }
 
         return ['order' => $order, 'domain' => $domain, 'state' => self::MOVED, 'text' => 'Moved.', 'record' => $record->id];
     }

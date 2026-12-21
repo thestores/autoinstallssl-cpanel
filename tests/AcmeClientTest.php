@@ -37,6 +37,9 @@ if (!class_exists('FakeAcmeServer')) {
         /** names whose http-01 proof fails */
         public array $proofFails = [];
         public int $orders = 0;
+        /** the EAB account was withdrawn: every order is refused as "unauthorized", with no names */
+        public bool $withdrawn = false;
+        public int $asked = 0;
         public int $finalized = 0;
         public ?string $jwk = null;
         /** @var array<string,string> path => content of the proof files the client placed */
@@ -92,6 +95,10 @@ if (!class_exists('FakeAcmeServer')) {
             }
             if ($path === '/order') {
                 $names = array_column($payload['identifiers'], 'value');
+                $this->asked++;
+                if ($this->withdrawn) {
+                    return $this->json(403, ['type' => 'urn:ietf:params:acme:error:unauthorized', 'detail' => 'Account is not authorized']);
+                }
                 $bad   = array_values(array_intersect($names, $this->notDelegated));
                 if ($bad !== []) {
                     // Sectigo's way: no sub-problems, the names in brackets
@@ -255,9 +262,17 @@ if (!class_exists('FakeAcmeServer')) {
     final class FakeAcmeSites implements Sites
     {
         public array $installed = [];
+        /** the panel refuses every install */
+        public bool $failInstall = false;
+        /** the panel does not answer: nothing can be read */
+        public bool $blind = false;
 
         public function current(string $domain): ?array
         {
+            if ($this->blind) {
+                return null;
+            }
+
             return isset($this->installed[$domain]) ? ['fingerprint' => CertBundle::fingerprintOf($this->installed[$domain]['certificate'])] + $this->installed[$domain] : null;
         }
 
@@ -268,6 +283,9 @@ if (!class_exists('FakeAcmeServer')) {
 
         public function install(string $domain, string $certificate, string $key, string $chain): void
         {
+            if ($this->failInstall) {
+                throw new \SslPlugin\Panel\PanelException('install refused');
+            }
             check(openssl_x509_check_private_key($certificate, $key), 'the key fits the certificate');
             $this->installed[$domain] = ['certificate' => $certificate, 'key' => $key, 'chain' => $chain];
         }
@@ -325,6 +343,7 @@ return [
         $e = AcmeException::fromAnswer(400, '{"type":"urn:ietf:params:acme:error:rejectedIdentifier","detail":"x","subproblems":[{"identifier":{"type":"dns","value":"B.test"}}]}');
         same(['b.test'], $e->names);
         check(!AcmeException::fromAnswer(429, '{"type":"urn:ietf:params:acme:error:rateLimited","detail":"slow down"}')->namesNotAllowed(), 'a rate limit is not a refusal of names');
+        check(!AcmeException::fromAnswer(403, '{"type":"urn:ietf:params:acme:error:unauthorized","detail":"External account binding is no longer valid"}')->namesNotAllowed(), 'unauthorized with no names is about the account, not the names');
         same('The ACME server answered HTTP 502.', AcmeException::fromAnswer(502, '<html>')->getMessage());
     },
 
@@ -368,6 +387,17 @@ return [
         same(2, $server->finalized);
     },
 
+    'acme own: an account the server no longer accepts is one refusal per website, not a hunt for names' => static function () use ($setup, $settings): void {
+        [$dir, $server, $issuer] = $setup();
+        $issuer->connect($settings($server), $server->terms);
+        $server->withdrawn = true;
+        $issuer->run();
+        same(2, $server->asked, 'one order request per website, no trial orders name by name');
+        same(0, $server->orders);
+        foreach ($issuer->websites() as $row) {
+            check(!in_array('refused', (array)($row['left_out'] ?? []), true), 'no name is marked as not on the subscription');
+        }
+    },
     'acme own: a refused name is asked again after an hour, without a new certificate while it is still refused' => static function () use ($setup, $settings): void {
         [$dir, $server, $issuer, $sites, $clock] = $setup([['name' => 'blog.test', 'type' => 'main_domain', 'root' => '/home/acc/blog.test']]);
         $server->notDelegated = ['www.blog.test'];
@@ -399,6 +429,65 @@ return [
 
         $issuer->setOn('blog.test', true);
         check(!in_array('blog.test', array_column($issuer->run(['blog.test']), 'website'), true), 'a website with a certificate order of its own is left alone');
+    },
+
+    'acme own: a certificate whose install failed is installed again later, never ordered again' => static function () use ($setup, $settings): void {
+        [$dir, $server, $issuer, $sites, $clock] = $setup([['name' => 'blog.test', 'type' => 'main_domain', 'root' => '/home/acc/blog.test']]);
+        $issuer->connect($settings($server), $server->terms);
+        $sites->failInstall = true;
+        same('problem', $issuer->run()[0]['result']);
+        same(1, $server->finalized);
+        check(is_array($issuer->state()['sites']['blog.test']['pending'] ?? null), 'the certificate is kept');
+        same('600', substr(sprintf('%o', fileperms($dir . '/' . AcmeIssuer::STATE)), -3), 'with its key, account-only');
+        same([], $issuer->run(), 'not tried again at once');
+
+        $clock['now'] += AcmeIssuer::RETRY + 60;
+        same('problem', $issuer->run()[0]['result'], 'still refused');
+        same(1, $server->finalized, 'no second certificate');
+
+        $clock['now'] += AcmeIssuer::RETRY + 60;
+        $sites->failInstall = false;
+        same([['website' => 'blog.test', 'result' => 'issued']], $issuer->run());
+        same(1, $server->finalized, 'the kept certificate was installed');
+        check(isset($sites->installed['blog.test']), 'installed');
+        same(null, $issuer->state()['sites']['blog.test']['pending'] ?? null, 'nothing kept any more');
+        same($server->notAfter, $issuer->websites()[0]['not_after']);
+        same([], $issuer->run(), 'nothing due');
+
+        // a kept certificate close to its end is dropped and a new one ordered
+        $sites->failInstall = true;
+        $clock['now'] = $server->notAfter - 29 * 86400;
+        $issuer->run();
+        same(2, $server->finalized);
+        $clock['now'] += 86400;
+        $sites->failInstall = false;
+        $issuer->run();
+        same(3, $server->finalized, 'the kept one had under 30 days left');
+    },
+
+    'acme own: a website the panel cannot read for a moment keeps its certificate; one gone for an hour gets a new one' => static function () use ($setup, $settings): void {
+        [$dir, $server, $issuer, $sites, $clock] = $setup([['name' => 'blog.test', 'type' => 'main_domain', 'root' => '/home/acc/blog.test']]);
+        $issuer->connect($settings($server), $server->terms);
+        $issuer->run();
+        same(1, $server->finalized);
+
+        $clock['now'] += AcmeIssuer::LOOK_EVERY + 60;
+        $sites->blind = true;
+        same([], $issuer->run(), 'nothing read: nothing ordered');
+        $clock['now'] += 1800;
+        same([], $issuer->run(), 'still within the hour');
+        $sites->blind = false;
+        $clock['now'] += 60;
+        same([], $issuer->run(), 'seen again: still ours');
+        same(0, (int)($issuer->state()['sites']['blog.test']['empty_since'] ?? 0), 'forgotten');
+        same(1, $server->finalized);
+
+        $clock['now'] += AcmeIssuer::LOOK_EVERY + 60;
+        $sites->blind = true;
+        $issuer->run();
+        $clock['now'] += AcmeIssuer::EMPTY_FOR + 60;
+        same([['website' => 'blog.test', 'result' => 'issued']], array_map(static fn (array $r): array => array_intersect_key($r, ['website' => 0, 'result' => 0]), $issuer->run()), 'gone for an hour: a new certificate');
+        same(2, $server->finalized);
     },
 
     'acme own: the job runs the subscription for an account without certificate orders; WHM overview gets a row' => static function () use ($setup, $settings): void {

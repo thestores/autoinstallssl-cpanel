@@ -11,6 +11,7 @@ use SslPlugin\Gateway\Environment;
 use SslPlugin\Gateway\HttpResponse;
 use SslPlugin\Gateway\TransportException;
 use SslPlugin\Order\Prover;
+use SslPlugin\Panel\SharedProofFiles;
 use SslPlugin\Order\Snapshot;
 use SslPlugin\Store\AccountStore;
 use SslPlugin\Store\Record;
@@ -53,6 +54,55 @@ $make = static function (string $dir, FakeUapi $uapi, FakeTransport $transport, 
 $done = new FakeTransport(new HttpResponse(204, ''));
 
 return [
+    'prover: a file the server shows on every website is not placed while it would prove somebody else\'s website' => static function () use ($home, $uapi, $make, $order, $file): void {
+        $shared = new class () implements SharedProofFiles {
+            /** @var string[] */
+            public array $others = [];
+            /** @var array<int,array{0:string,1:string[]}> */
+            public array $asked = [];
+            public int $placed = 0;
+
+            public function strangers(string $fileName, array $names): array
+            {
+                $this->asked[] = [$fileName, $names];
+
+                return $this->others;
+            }
+
+            public function place(string $websiteFolder, string $fileName, string $content): string
+            {
+                $this->placed++;
+
+                return $websiteFolder . '/.well-known/pki-validation/' . $fileName;
+            }
+
+            public function remove(string $path): void
+            {
+            }
+        };
+        $dir = $home();
+        $u   = $uapi($dir);
+        $store  = new AccountStore($dir, 'server-a');
+        $record = Record::create();
+        $record->token = rtrim(base64_encode(str_repeat('Ab3#', 10)), '=');
+        $record->stage = Snapshot::STAGE_PENDING;
+        $record->names = ['example.tld', 'other.tld'];
+        $store->update(static fn (StoreData $d) => $d->put($record));
+        $prover  = new Prover(new Client(new FakeTransport(new HttpResponse(204, '')), new Environment(Environment::SANDBOX)), $store, new AccountDomains($u), $shared, new ProofDns($u), null);
+        $foreign = ['name' => 'other.tld'] + $file;
+
+        $shared->others = ['other.tld'];
+        $rows = $prover->prove($record->id, $order([$file, $foreign]))['names'];
+        same(['ABC123.txt', ['example.tld', 'other.tld']], $shared->asked[0], 'asked with every name the file proves');
+        same('manual', $rows[0]['state']);
+        check(str_contains($rows[0]['note'], 'other.tld') && !isset($rows[0]['file']), 'told why, and the file is not offered');
+        same(0, $shared->placed, 'nothing was put in place');
+
+        $shared->others = [];
+        $rows = $prover->prove($record->id, $order([$file, $foreign]))['names'];
+        same('placed', $rows[0]['state'], 'nobody else is proven: placed as before');
+        same(1, $shared->placed);
+    },
     'proof file: written into the website folder, readable by the web server, safe to repeat' => static function () use ($home): void {
         $dir  = $home();
         $path = (new ProofFile($dir))->place($dir . '/public_html', 'ABC123.txt', "one\ntwo");
@@ -67,7 +117,7 @@ return [
     'proof file: bad names, folders outside the home directory and links are refused' => static function () use ($home): void {
         $dir   = $home();
         $files = new ProofFile($dir);
-        foreach (['../x.txt', 'a/b.txt', '.htaccess', '', 'x..y', "a\nb"] as $bad) {
+        foreach (['../x.txt', 'a/b.txt', '.htaccess', '', 'x..y', "a\nb", 'x.php', 'shell.phtml', 'a.txt.php', 'web.config', 'ABC.TXT', "a.txt\n"] as $bad) {
             throws(ProofException::class, static fn () => $files->place($dir . '/public_html', $bad, 'x'), 'name ' . json_encode($bad));
         }
         throws(ProofException::class, static fn () => $files->place(sys_get_temp_dir(), 'A.txt', 'x'), 'outside home');
@@ -325,6 +375,40 @@ return [
             same("hash-value\nca.example", $row['file']['content']);
         }
     },
+    'prover: a file or DNS record the authorities never send is not placed, only shown' => static function () use ($home, $uapi, $make, $order, $file, $dns, $done): void {
+        $dir  = $home();
+        $fake = $uapi($dir);
+        [$prover, $store, $id] = $make($dir, $fake, $done);
+        $bad = [
+            ['validation' => ['file_name' => 'shell.php', 'value' => '<?php echo 1;']] + $file,
+            ['validation' => ['file_name' => 'x.phtml', 'value' => 'x']] + $file,
+            ['validation' => ['file_name' => 'BIG.txt', 'value' => str_repeat('a', 4097)]] + $file,
+            ['validation' => ['host' => 'www', 'type' => 'CNAME', 'value' => 'elsewhere.tld']] + $dns,
+            ['validation' => ['host' => '', 'type' => 'TXT', 'value' => 'v=spf1 include:elsewhere.tld -all']] + $dns,
+            ['validation' => ['host' => 'mail', 'type' => 'TXT', 'value' => 'abc']] + $dns,
+            ['validation' => ['host' => '', 'type' => 'CNAME', 'value' => 'elsewhere.tld']] + $dns,
+        ];
+        foreach ($bad as $n => $domain) {
+            $row = $prover->prove($id, $order([$domain]))['names'][0];
+            same('manual', $row['state'], 'case ' . $n);
+            check(str_contains($row['note'], 'does not'), 'case ' . $n . ' says why');
+        }
+        same([], glob($dir . '/public_html/.well-known/pki-validation/*') ?: [], 'no file was written');
+        same(0, count($fake->argumentsOf('DNS::mass_edit_zone')), 'no record was added');
+        same(null, $store->read()->get($id)->proofs, 'nothing is remembered as placed');
+
+        // what the authorities do send: DigiCert TXT on the name (also above it), Sectigo CNAME on _hash
+        check(\SslPlugin\Panel\ProofNames::dnsAllowed('example.tld', 'TXT', '_token', 'example.tld'), 'TXT on the name');
+        check(\SslPlugin\Panel\ProofNames::dnsAllowed('example.tld', 'TXT', '_token', 'www.example.tld'), 'TXT on the base domain');
+        check(\SslPlugin\Panel\ProofNames::dnsAllowed('example.tld', 'TXT', '_token', '*.example.tld'), 'TXT for a wildcard');
+        check(\SslPlugin\Panel\ProofNames::dnsAllowed('_abc.example.tld', 'CNAME', 'x.sectigo.tld', 'example.tld'), 'CNAME on _hash');
+        check(\SslPlugin\Panel\ProofNames::dnsAllowed('_dnsauth.example.tld', 'TXT', 'abc', 'example.tld'), 'TXT on _dnsauth');
+        check(!\SslPlugin\Panel\ProofNames::dnsAllowed('tld', 'TXT', 'abc', 'example.tld'), 'never on a top-level domain');
+        check(!\SslPlugin\Panel\ProofNames::dnsAllowed('other.tld', 'TXT', 'abc', 'example.tld'), 'never on another domain');
+        check(\SslPlugin\Panel\ProofNames::fileAllowed('fileauth.txt', 'abc'), 'DigiCert file');
+        check(\SslPlugin\Panel\ProofNames::fileAllowed('0123456789ABCDEF0123456789ABCDEF.txt', "hash\nsectigo.com\ncode"), 'Sectigo file');
+        check(!\SslPlugin\Panel\ProofNames::fileAllowed('a.txt', "x\0y"), 'no NUL byte');
+    },
     'prover: DNS on this server gets the record; e-mail and proven names are only reported' => static function () use ($home, $uapi, $make, $order, $dns, $done): void {
         $dir  = $home();
         $fake = $uapi($dir);
@@ -365,6 +449,40 @@ return [
         check(!file_exists($path), 'file removed');
         same(null, $store->read()->get($id)->proofs);
         $prover->cleanup($id);
+    },
+    'prover: a proof that cannot be taken away now stays on the list and is tried again, for a week' => static function () use ($home, $uapi, $make, $zone, $b64, $done): void {
+        $dir  = $home();
+        $fake = $uapi($dir, [
+            'DNS::parse_zone'     => $zone([['type' => 'record', 'record_type' => 'CNAME', 'line_index' => 20, 'dname_b64' => base64_encode('_abc.example.tld.'), 'data_b64' => $b64('xyz.ca-validation.tld.')]]),
+            'DNS::mass_edit_zone' => new \SslPlugin\Cpanel\UapiException('DNS::mass_edit_zone', ['The zone is busy.']),
+        ]);
+        [$prover, $store, $id] = $make($dir, $fake, $done);
+        $proof = ['kind' => 'dns', 'zone' => 'example.tld', 'host' => '_abc.example.tld', 'type' => 'CNAME', 'value' => 'xyz.ca-validation.tld'];
+        $store->update(static function (StoreData $d) use ($id, $proof): void {
+            $r = $d->get($id);
+            $r->proofs = ['example.tld' => $proof + ['placed_at' => time() - 600]];
+            $d->put($r);
+        });
+        $prover->cleanup($id);
+        same('dns', $store->read()->get($id)->proofs['example.tld']['kind'] ?? null, 'kept: tried again next time');
+        $store->update(static function (StoreData $d) use ($id): void {
+            $r = $d->get($id);
+            $r->proofs['example.tld']['placed_at'] = time() - 8 * 86400;
+            $d->put($r);
+        });
+        $prover->cleanup($id);
+        same(null, $store->read()->get($id)->proofs, 'a week on, given up');
+    },
+    'prover: a validation file the authority replaced with a new one is taken away' => static function () use ($home, $uapi, $make, $order, $file, $done): void {
+        $dir = $home();
+        [$prover, $store, $id] = $make($dir, $uapi($dir), $done);
+        $prover->prove($id, $order([$file]));
+        $old = $dir . '/public_html/.well-known/pki-validation/ABC123.txt';
+        check(is_file($old), 'first file placed');
+        $prover->prove($id, $order([['validation' => ['file_name' => 'DEF456.txt', 'value' => 'new-hash']] + $file]));
+        check(is_file($dir . '/public_html/.well-known/pki-validation/DEF456.txt'), 'new file placed');
+        check(!file_exists($old), 'the old one is gone');
+        same('DEF456.txt', basename((string)$store->read()->get($id)->proofs['example.tld']['path']));
     },
     'prover: a DNS record that cannot be seen yet is not reported to the authority; after an hour it is' => static function () use ($home, $uapi, $order, $dns, $token): void {
         $dir       = $home();

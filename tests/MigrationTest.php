@@ -272,6 +272,32 @@ return [
         $broken['accounts']['c'] = ['error' => 'no result', 'rows' => []];
         same(false, Cleanup::due($broken, $now - Cleanup::SETTLE, $now, true), 'an account gave no result');
     },
+    'migrate: a 3.x list that cannot be changed is said, not reported as moved' => static function () use ($home, $cpanel, $mover, $row, $theirs, $issued, $files): void {
+        $dir = $home(['459718' => $row()]);
+        mkdir($dir . '/' . OldStore::FOLDER . '/' . OldStore::COPY); // the copy cannot be written: the list is left as it is
+        [$m, $store] = $mover($dir, $cpanel($dir, $theirs['cert']), new FakeTransport([$issued, $files, $files]));
+        $result = $m->move('459718');
+        same(Mover::FAILED, $result['state']);
+        check(str_contains($result['text'], 'next run tries again'), $result['text']);
+        check($store->read()->get((string)$result['record']) !== null, 'taken over all the same');
+        same(1, (new OldStore($dir))->rows()['459718']['is_active'], '3.x row unchanged');
+    },
+    'migrate: a 3.x list cut short is read from the copy and never taken for an empty one' => static function () use ($home, $row): void {
+        $dir  = $home(['1' => $row(['store_order_id' => '1']), '2' => $row(['store_order_id' => '2'])]);
+        $old  = new OldStore($dir);
+        $list = $dir . '/' . OldStore::FOLDER . '/' . OldStore::FILE;
+        check($old->change('1', static fn (array $r): array => ['is_active' => 0] + $r), 'changed');
+        same(0, $old->rows()['1']['is_active']);
+        file_put_contents($list, ''); // a crash while the list was rewritten
+        check(!$old->readable(), 'not readable');
+        same(['1', '2'], array_map('strval', array_keys($old->rows())), 'the copy is read');
+        check(!$old->remove() && is_dir($dir . '/' . OldStore::FOLDER), 'the folder stays');
+        file_put_contents($list, '{"1": {"store_ord');
+        unlink($dir . '/' . OldStore::FOLDER . '/' . OldStore::COPY);
+        same([], $old->rows(), 'nothing to read: nothing to move');
+        check(!$old->remove() && is_dir($dir . '/' . OldStore::FOLDER), 'still not removed');
+        check($old->change('2', static fn (array $r): array => $r) === false, 'and nothing written over it');
+    },
     'migrate: an account\'s 3.x folder is deleted without following links' => static function (): void {
         $home = sys_get_temp_dir() . '/sslplugin-oldhome-' . bin2hex(random_bytes(5));
         $keep = $home . '-outside';

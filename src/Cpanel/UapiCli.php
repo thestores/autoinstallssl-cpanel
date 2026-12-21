@@ -13,12 +13,17 @@ use SslPlugin\I18n\Lang;
  * The arguments go to the command as JSON on its standard input (--input=json), never on its command line: a
  * command line can be read by every account on the server, and the arguments hold private keys and tokens.
  * A cPanel whose uapi ignores that input (checked once per run with a harmless call) gets the arguments on the
- * command line as before, but never a private one (SECRET): such a call is refused instead.
+ * command line as before, but only arguments known to hold nothing private (PUBLIC): any other call is refused.
  */
 final class UapiCli implements Uapi
 {
-    /** arguments that hold private data (a private key, the body of a call with an order token): never on a command line */
-    public const SECRET = ['key', 'payload', 'token', 'password', 'pass', 'secret'];
+    /**
+     * arguments known to hold nothing private, the only ones a command line may carry. Anything else (a private key,
+     * the body of a call with an order token, an argument added later) never goes there: the call is refused.
+     */
+    public const PUBLIC = ['format', 'name', 'domain', 'domains', 'state', 'id', 'keytype', 'friendly_name', 'key_id', 'zone', 'serial',
+        'add', 'remove', 'cert', 'cabundle', 'countryname', 'stateorprovincename', 'localityname', 'organizationname',
+        'organizationalunitname', 'emailaddress'];
 
     /** whether this server's uapi reads its arguments from standard input; null = not checked yet */
     private static ?bool $readsInput = null;
@@ -46,7 +51,7 @@ final class UapiCli implements Uapi
         } elseif ($this->readsInput()) {
             $answer = $this->run($call, [$this->binary, '--output=json', '--input=json', $module, $function], (string)json_encode($values, JSON_UNESCAPED_SLASHES));
         } else {
-            if (array_intersect(array_map('strtolower', array_keys($values)), self::SECRET) !== []) {
+            if (array_diff(array_map('strtolower', array_keys($values)), self::PUBLIC) !== []) {
                 throw new UapiException($call, [], Lang::t('This server\'s cPanel cannot take private data from a background task safely, so this step was not carried out. Please ask your hosting provider to update cPanel.'));
             }
             $command = [$this->binary, '--output=json', $module, $function];
