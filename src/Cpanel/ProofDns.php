@@ -71,8 +71,9 @@ final class ProofDns implements \SslPlugin\Panel\ProofZones
                 return;
             }
             $this->uapi->call('DNS', 'mass_edit_zone', ['zone' => $zone, 'serial' => $parsed['serial'], 'remove' => (string)$lines[0]]);
-        } catch (UapiException | ProofException $e) {
+        } catch (UapiException $e) {
             // a leftover validation record harms nothing; it is tried again with the next cleanup
+            throw new ProofException('cPanel could not remove the DNS record. ' . $e->getMessage());
         }
     }
 

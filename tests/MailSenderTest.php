@@ -26,6 +26,22 @@ $clean = static function (string $dir): void {
 };
 
 return [
+    'mail: a long subject in another script goes in encoded words of at most 75 characters' => static function () use ($fake, $clean): void {
+        [$bin, $dir] = $fake();
+        $subject = 'Сертификат для вашего сайта будет выпущен после подтверждения владения доменом';
+        same(true, (new SendmailMailer('Hosting Co', $bin))->send('a@b.tld', $subject, 'Body'));
+        $message = (string)file_get_contents($dir . '/message');
+        preg_match('/^Subject: (.*?)\n(?! )/ms', $message, $m);
+        $words = preg_split('/\n /', $m[1] ?? '');
+        check(count($words) > 1, 'folded');
+        $back = '';
+        foreach ($words as $word) {
+            check(strlen($word) <= 75 && preg_match('/^=\?UTF-8\?B\?[A-Za-z0-9+\/=]+\?=$/', $word) === 1, 'one encoded word per line, at most 75 characters');
+            $back .= base64_decode(substr($word, 10, -2));
+        }
+        same($subject, $back, 'every character kept, none cut in half');
+        $clean($dir);
+    },
     'mail: an address of its own is the sender and takes the bounces' => static function () use ($fake, $clean): void {
         [$bin, $dir] = $fake();
         same(true, (new SendmailMailer('Hosting Co', $bin, 'support@host.tld'))->send('a@b.tld', 'Subject', 'Body'));

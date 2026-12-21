@@ -58,6 +58,8 @@ final class Prover
 
     /** true while the order is read again after such an ask, so it happens once per run */
     private bool $rereading = false;
+    /** @var list<array<string,mixed>> proofs this run replaced with new ones */
+    private array $replaced = [];
     /** the mailbox the approval e-mail goes to when the plugin changes the way by itself */
     public const FALLBACK_BOX = 'admin';
     private const CHANGED_NOTE = 'The DNS record was not confirmed in time, so we changed the way to an approval e-mail.';
@@ -202,12 +204,10 @@ final class Prover
                 try {
                     $this->client->changeValidation(Token::parse($record->token), $domain->name, DomainState::METHOD_DNS);
                     $reread = true;
+                    $rows[] = $row; // this name only: it is placed once the order is read again
+                    continue;
                 } catch (GatewayException $e) {
                     $waits[$domain->name] = ['method' => 'http', 'since' => $now]; // stays with the file
-                }
-                if ($reread) {
-                    $rows[] = $row;
-                    continue;
                 }
             }
             if ($domain->isValidated() || isset($confirmed[$domain->name])) {
@@ -323,6 +323,7 @@ final class Prover
                 }
             });
         }
+        $this->dropReplaced($proofs);
 
         // what was asked for usually comes at once: read the order again and place it in this same run
         if ($reread && !$this->rereading) {
@@ -374,23 +375,51 @@ final class Prover
         if ($record === null || ($record->proofs ?? []) === []) {
             return;
         }
-        foreach ($record->proofs as $proof) {
-            if (!is_array($proof)) {
-                continue;
+        $left = [];
+        foreach ($record->proofs as $name => $proof) {
+            if (is_array($proof) && !$this->takeAway($proof) && time() - (int)($proof['placed_at'] ?? 0) < self::KEEP_TRYING) {
+                $left[$name] = $proof; // tried again with the next cleanup
             }
+        }
+        $this->store->update(static function (StoreData $data) use ($recordId, $left): void {
+            $current = $data->get($recordId);
+            if ($current !== null) {
+                $current->proofs = $left === [] ? null : $left;
+                $data->put($current);
+            }
+        });
+    }
+
+    /** how long a proof that could not be taken away is tried again (seconds since it was placed) */
+    private const KEEP_TRYING = 7 * 86400;
+
+    /** @param array<string,mixed> $proof @return bool false when it could not be taken away now */
+    private function takeAway(array $proof): bool
+    {
+        try {
             if (($proof['kind'] ?? '') === 'file') {
                 $this->files->remove((string)($proof['path'] ?? ''));
             } elseif (($proof['kind'] ?? '') === 'dns') {
                 $this->dns->remove((string)($proof['zone'] ?? ''), (string)($proof['host'] ?? ''), (string)($proof['type'] ?? ''), (string)($proof['value'] ?? ''));
             }
+
+            return true;
+        } catch (ProofException | \SslPlugin\Panel\PanelException $e) {
+            return false;
         }
-        $this->store->update(static function (StoreData $data) use ($recordId): void {
-            $current = $data->get($recordId);
-            if ($current !== null) {
-                $current->proofs = null;
-                $data->put($current);
+    }
+
+    /** Takes away proofs a name no longer uses (the authority gave a new file or value), unless another name still does. */
+    private function dropReplaced(array $proofs): void
+    {
+        $inUse = static fn (array $p): string => ($p['kind'] ?? '') === 'file' ? 'file|' . ($p['path'] ?? '') : 'dns|' . ($p['zone'] ?? '') . '|' . ($p['host'] ?? '') . '|' . ($p['type'] ?? '') . '|' . ($p['value'] ?? '');
+        $now   = array_map($inUse, array_filter($proofs, 'is_array'));
+        foreach ($this->replaced as $old) {
+            if (!in_array($inUse($old), $now, true)) {
+                $this->takeAway($old);
             }
-        });
+        }
+        $this->replaced = [];
     }
 
     /**
@@ -560,6 +589,9 @@ final class Prover
         unset($known['placed_at']);
         if ($known === $proof) {
             return false;
+        }
+        if ($known !== []) {
+            $this->replaced[] = $known; // taken away once this run's proofs are saved
         }
         $proofs[$name] = $proof + ['placed_at' => time()];
 

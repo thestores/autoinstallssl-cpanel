@@ -139,10 +139,5 @@
     }
 
     watchForms();
-    document.addEventListener('visibilitychange', function () {
-        if (!document.hidden && timer === null) {
-            schedule(pace(document));
-        }
-    });
     schedule(pace(document));
 }());

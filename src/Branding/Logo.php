@@ -21,6 +21,8 @@ final class Logo
     /** kept at twice the size it is shown at, for sharp screens */
     public const MAX_WIDTH  = 480;
     public const MAX_HEIGHT = 96;
+    /** the largest side a picture may have: GD keeps it whole in memory (about 4 bytes a pixel) */
+    public const MAX_SIDE   = 3000;
 
     private const NAME  = '/^logo-[0-9a-f]{8}\.(png|jpg|webp)$/';
     private const MIMES = ['png' => 'image/png', 'jpg' => 'image/jpeg', 'webp' => 'image/webp'];
@@ -47,6 +49,9 @@ final class Logo
         $size = @getimagesizefromstring($bytes);
         if (!is_array($size) || self::MIMES[$kind] !== ($size['mime'] ?? '') || $size[0] < 1 || $size[1] < 1 || $size[0] > 6000 || $size[1] > 6000) {
             throw new \InvalidArgumentException('The picture could not be read. Please save it again as PNG and upload that.');
+        }
+        if ($size[0] > self::MAX_SIDE || $size[1] > self::MAX_SIDE) {
+            throw new \InvalidArgumentException('The picture is too large (' . (int)$size[0] . ' x ' . (int)$size[1] . ' pixels). Please make it at most ' . self::MAX_SIDE . ' pixels on each side; it is shown at most ' . self::MAX_WIDTH . ' x ' . self::MAX_HEIGHT . ' anyway.');
         }
         [$width, $height] = [(int)$size[0], (int)$size[1]];
 
