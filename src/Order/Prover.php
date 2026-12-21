@@ -433,6 +433,12 @@ final class Prover
             return null; // the authority has not handed out the file yet
         }
         $row['file'] = ['name' => $domain->fileName, 'content' => $domain->value, 'url' => ProofNames::url($domain->name, $domain->fileName)];
+        if (!ProofNames::fileAllowed($domain->fileName, $domain->value)) {
+            $row['state'] = self::STATE_MANUAL;
+            $row['note']  = Lang::t('The certificate authority sent a validation file the plugin does not place on its own. Check it before you place it by hand, or choose "Use another way".');
+
+            return null;
+        }
         $owner       = str_starts_with($domain->name, '*.') ? null : $this->domains->owner($domain->name);
         if ($owner === null) {
             $row['state'] = self::STATE_MANUAL;
@@ -477,6 +483,12 @@ final class Prover
         $host = ProofNames::fullHost($domain->dnsHost, $domain->name);
         $type = $domain->dnsType !== '' ? $domain->dnsType : (str_starts_with($host, '_') && preg_match('/^[a-z0-9._-]+\.[a-z]{2,}\.?$/i', $domain->value) ? 'CNAME' : 'TXT');
         $row['dns'] = ['host' => $host, 'type' => $type, 'value' => $domain->value];
+        if (!ProofNames::dnsAllowed($host, $type, $domain->value, $domain->name)) {
+            $row['state'] = self::STATE_MANUAL;
+            $row['note']  = Lang::t('The certificate authority sent a DNS record the plugin does not add on its own. Check it before you add it by hand, or choose "Use another way".');
+
+            return null;
+        }
 
         $base      = str_starts_with($domain->name, '*.') ? substr($domain->name, 2) : $domain->name;
         $authority = $this->domains->owner($domain->name) === null ? ['zone' => '', 'local' => false] : $this->dns->authority($base);

@@ -7,6 +7,13 @@ versions installed with `packaging/install.sh`.
 - Changed: the background job now runs every 5 minutes instead of every 10, so an order waiting for its
   certificate is looked at every 5 minutes and a new certificate is installed sooner. An installed certificate is
   still looked at once a day. The update writes the new schedule by itself.
+- Changed: a validation file or DNS record is placed automatically only in the forms certificate authorities use
+  (a short .txt file; a record on a name starting with "_" or a TXT on the name itself). Anything else is shown to
+  place by hand.
+- Fixed: one certificate with an unexpected error no longer stops the background run for the other certificates of
+  the account; the error is written to the activity log.
+- Fixed (ACME subscription): a certificate whose install failed is installed again later instead of being ordered
+  again every hour, and a website the panel could not read for a moment no longer gets a new certificate.
 
 ## 4.1.0 – 2026-12-21
 - New: for a 64-character token the plugin now reads the rules of the certificate type (DV / OV / EV, whether a

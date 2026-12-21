@@ -176,6 +176,7 @@ try {
                 new \SslPlugin\Alert\Alerts($files, new \SslPlugin\Alert\SendmailMailer(Config::load()->brandName()), static fn (): string => $sites->contactEmail(), Config::load()),
                 $sites,
                 new \SslPlugin\Acme\AcmeIssuer($files->directory(), new CurlTransport(), $sites, new SiteCertificates($uapi), new ProofFile(dirname($files->directory()), ProofFile::ACME_FOLDER)),
+                $log,
             );
             $report        = $job->run(in_array('--sites', $argv, true));
             $report['log'] = $log->recent(100, time() - 7 * 86400); // the scheduler keeps a copy for the WHM log page

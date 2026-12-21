@@ -325,6 +325,40 @@ return [
             same("hash-value\nca.example", $row['file']['content']);
         }
     },
+    'prover: a file or DNS record the authorities never send is not placed, only shown' => static function () use ($home, $uapi, $make, $order, $file, $dns, $done): void {
+        $dir  = $home();
+        $fake = $uapi($dir);
+        [$prover, $store, $id] = $make($dir, $fake, $done);
+        $bad = [
+            ['validation' => ['file_name' => 'shell.php', 'value' => '<?php echo 1;']] + $file,
+            ['validation' => ['file_name' => 'x.phtml', 'value' => 'x']] + $file,
+            ['validation' => ['file_name' => 'BIG.txt', 'value' => str_repeat('a', 4097)]] + $file,
+            ['validation' => ['host' => 'www', 'type' => 'CNAME', 'value' => 'elsewhere.tld']] + $dns,
+            ['validation' => ['host' => '', 'type' => 'TXT', 'value' => 'v=spf1 include:elsewhere.tld -all']] + $dns,
+            ['validation' => ['host' => 'mail', 'type' => 'TXT', 'value' => 'abc']] + $dns,
+            ['validation' => ['host' => '', 'type' => 'CNAME', 'value' => 'elsewhere.tld']] + $dns,
+        ];
+        foreach ($bad as $n => $domain) {
+            $row = $prover->prove($id, $order([$domain]))['names'][0];
+            same('manual', $row['state'], 'case ' . $n);
+            check(str_contains($row['note'], 'does not'), 'case ' . $n . ' says why');
+        }
+        same([], glob($dir . '/public_html/.well-known/pki-validation/*') ?: [], 'no file was written');
+        same(0, count($fake->argumentsOf('DNS::mass_edit_zone')), 'no record was added');
+        same(null, $store->read()->get($id)->proofs, 'nothing is remembered as placed');
+
+        // what the authorities do send: DigiCert TXT on the name (also above it), Sectigo CNAME on _hash
+        check(\SslPlugin\Panel\ProofNames::dnsAllowed('example.tld', 'TXT', '_token', 'example.tld'), 'TXT on the name');
+        check(\SslPlugin\Panel\ProofNames::dnsAllowed('example.tld', 'TXT', '_token', 'www.example.tld'), 'TXT on the base domain');
+        check(\SslPlugin\Panel\ProofNames::dnsAllowed('example.tld', 'TXT', '_token', '*.example.tld'), 'TXT for a wildcard');
+        check(\SslPlugin\Panel\ProofNames::dnsAllowed('_abc.example.tld', 'CNAME', 'x.sectigo.tld', 'example.tld'), 'CNAME on _hash');
+        check(\SslPlugin\Panel\ProofNames::dnsAllowed('_dnsauth.example.tld', 'TXT', 'abc', 'example.tld'), 'TXT on _dnsauth');
+        check(!\SslPlugin\Panel\ProofNames::dnsAllowed('tld', 'TXT', 'abc', 'example.tld'), 'never on a top-level domain');
+        check(!\SslPlugin\Panel\ProofNames::dnsAllowed('other.tld', 'TXT', 'abc', 'example.tld'), 'never on another domain');
+        check(\SslPlugin\Panel\ProofNames::fileAllowed('fileauth.txt', 'abc'), 'DigiCert file');
+        check(\SslPlugin\Panel\ProofNames::fileAllowed('0123456789ABCDEF0123456789ABCDEF.txt', "hash\nsectigo.com\ncode"), 'Sectigo file');
+        check(!\SslPlugin\Panel\ProofNames::fileAllowed('a.txt', "x\0y"), 'no NUL byte');
+    },
     'prover: DNS on this server gets the record; e-mail and proven names are only reported' => static function () use ($home, $uapi, $make, $order, $dns, $done): void {
         $dir  = $home();
         $fake = $uapi($dir);

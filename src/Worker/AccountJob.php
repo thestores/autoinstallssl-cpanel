@@ -61,6 +61,7 @@ final class AccountJob
         private readonly ?\SslPlugin\Alert\Alerts $alerts = null,
         private readonly ?\SslPlugin\Panel\Domains $domains = null,
         private readonly ?\SslPlugin\Acme\AcmeIssuer $acme = null,
+        private readonly ?\SslPlugin\Support\ActivityLog $log = null,
     ) {
     }
 
@@ -188,6 +189,10 @@ final class AccountJob
             // already written to the record in customer wording
         } catch (GatewayException | InvalidTokenException | PanelException | StoreException | \UnexpectedValueException $e) {
             // a Gateway or cPanel hiccup: the next run tries again; nothing is recorded against the certificate
+        } catch (\Throwable $e) {
+            // anything unexpected (a bug, odd data) stops only this certificate, never the others or the cleanup after them
+            error_log('autoinstallssl job: ' . get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+            $this->log?->note('error', 'A certificate could not be handled in the background (' . get_class($e) . ' in ' . basename($e->getFile()) . ':' . $e->getLine() . '). The next run tries again.');
         }
     }
 

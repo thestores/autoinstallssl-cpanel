@@ -154,6 +154,49 @@ return [
         $record = $store->read()->get($id);
         check($record->installed !== null && $record->lastError === '', 'second try an hour later succeeds and clears the problem');
     },
+    'job: an unexpected error in one certificate is logged and does not stop the next' => static function () use ($home, $cpanel, $add, $order, $waiting): void {
+        $dir = $home();
+        $add($dir, Snapshot::STAGE_PENDING);
+        $add($dir, Snapshot::STAGE_PENDING);
+        $inner     = new FakeTransport([$order('pending', $waiting), new HttpResponse(204, '')]);
+        $transport = new class ($inner) implements \SslPlugin\Gateway\HttpTransport {
+            private bool $thrown = false;
+
+            public function __construct(private readonly FakeTransport $inner)
+            {
+            }
+
+            public function send(string $method, string $url, array $headers, ?string $body, int $timeout): HttpResponse
+            {
+                if (!$this->thrown) {
+                    $this->thrown = true;
+                    throw new \LogicException('a bug');
+                }
+
+                return $this->inner->send($method, $url, $headers, $body, $timeout);
+            }
+        };
+        $uapi   = $cpanel($dir);
+        $store  = new AccountStore($dir, 'server-a');
+        $client = new Client($transport, new Environment(Environment::SANDBOX));
+        $keys   = new KeyService($uapi);
+        $sites  = new AccountDomains($uapi);
+        $log    = new \SslPlugin\Support\ActivityLog($store->directory());
+        $job    = new AccountJob($store, $client, new Enroller($client, $store, $keys), new Prover($client, $store, $sites, new ProofFile($dir), new ProofDns($uapi)),
+            new Installer($client, $store, $keys, $sites, new SiteCertificates($uapi)), $keys, new Reissuer($client, $store, $keys), log: $log);
+        $old    = ini_set('error_log', $dir . '/php-errors.log');
+        try {
+            $report = $job->run();
+        } finally {
+            ini_set('error_log', (string)$old);
+        }
+        same(true, $report['ran']);
+        check(is_file($dir . '/public_html/.well-known/pki-validation/ABC.txt'), 'the second certificate was still handled');
+        $notes = array_values(array_filter($log->recent(), static fn (array $e): bool => $e['kind'] === 'note' && $e['level'] === 'error'));
+        same(1, count($notes), 'one note for the host');
+        check(str_contains($notes[0]['what'], 'LogicException'), 'names what went wrong');
+        check(str_contains((string)file_get_contents($dir . '/php-errors.log'), 'a bug'), 'the detail is in the PHP error log');
+    },
     'job: one certificate in trouble does not stop the next; a second run at the same time steps aside' => static function () use ($home, $cpanel, $job, $add, $order, $waiting): void {
         $dir = $home();
         $add($dir, Snapshot::STAGE_PENDING);
