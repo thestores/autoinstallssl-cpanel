@@ -10,7 +10,7 @@ namespace SslPlugin\Support;
  */
 final class Redactor
 {
-    private const SECRET_KEYS = ['token', 'private_key', 'key', 'password', 'pfx_password', 'authorization'];
+    private const SECRET_KEYS = ['token', 'private_key', 'key', 'password', 'pfx_password', 'authorization', 'hmac', 'hmac_key', 'eab_hmac_key', 'api_key', 'secret'];
     /**
      * what the seller charged the hosting provider (tracker G15): left out of every log and printout, so it can never
      * reach a file or a screen of the account

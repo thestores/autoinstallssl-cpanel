@@ -13,6 +13,7 @@ use SslPlugin\Panel\ProofException;
 use SslPlugin\Panel\ProofFiles;
 use SslPlugin\Panel\ProofNames;
 use SslPlugin\Panel\ProofZones;
+use SslPlugin\Panel\SharedProofFiles;
 use SslPlugin\Store\AccountStore;
 use SslPlugin\Store\Record;
 use SslPlugin\Store\StoreData;
@@ -184,6 +185,13 @@ final class Prover
         $open    = [];
         $dnsRows = [];
         $reread  = false;
+        // the names each validation file proves: one file of Sectigo or DigiCert usually stands for the whole order
+        $byFile  = [];
+        foreach ($snapshot->domains as $domain) {
+            if ($domain->isAutomatic() && $domain->fileName !== '' && !$domain->isValidated()) {
+                $byFile[$domain->fileName][] = $domain->name;
+            }
+        }
 
         foreach ($snapshot->domains as $domain) {
             $row = ['name' => $domain->name, 'method' => $domain->method, 'state' => self::STATE_WAITING, 'note' => ''];
@@ -220,7 +228,7 @@ final class Prover
                 $proof = $this->dnsProof($domain, $row);
                 $fresh = $this->remember($proofs, $domain->name, $proof) || $fresh;
             } elseif ($domain->isAutomatic()) {
-                $proof = $this->fileProof($domain, $row);
+                $proof = $this->fileProof($domain, $row, $byFile[$domain->fileName] ?? [$domain->name]);
                 $new   = $this->remember($proofs, $domain->name, $proof);
                 $fresh = $new || $fresh;
                 if ($proof !== null && ($new || $ask)) {
@@ -425,9 +433,10 @@ final class Prover
 
     /**
      * @param array<string,mixed> $row filled in for the page
+     * @param string[] $sameFile every name of the order this very file proves
      * @return array<string,mixed>|null what was placed, null when nothing was
      */
-    private function fileProof(DomainState $domain, array &$row): ?array
+    private function fileProof(DomainState $domain, array &$row, array $sameFile): ?array
     {
         if ($domain->fileName === '' || $domain->value === '') {
             return null; // the authority has not handed out the file yet
@@ -443,6 +452,15 @@ final class Prover
         if ($owner === null) {
             $row['state'] = self::STATE_MANUAL;
             $row['note']  = Lang::t('This name is not a website of this account, so the file has to be placed where the website is hosted.');
+
+            return null;
+        }
+        $others = $this->files instanceof SharedProofFiles ? $this->files->strangers($domain->fileName, $sameFile) : [];
+        if ($others !== []) {
+            // the server shows this folder on every website: the file would prove another customer's website too
+            $row['state'] = self::STATE_MANUAL;
+            $row['note']  = Lang::t('This file would also prove {names} on this server, which are not your websites, so it was not put in place. Please use a DNS record for this certificate.', ['names' => implode(', ', $others)]);
+            unset($row['file']);
 
             return null;
         }
