@@ -31,7 +31,7 @@ final class Redeemer
     public function redeem(string $pasted): array
     {
         $token    = Token::parse($pasted);
-        $snapshot = Snapshot::fromGateway($this->client->details($token));
+        $snapshot = Snapshot::fromGateway($this->client->details($token, true));
 
         if ($snapshot->stage === Snapshot::STAGE_ENDED) {
             throw new RedeemException(Lang::t('This certificate order was cancelled or has ended. Please ask your hosting provider for a new token.'));

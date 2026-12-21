@@ -941,7 +941,7 @@ final class App
             if ($retired) {
                 throw new \UnexpectedValueException('retired');
             }
-            $snapshot = Snapshot::fromGateway($this->client->details(Token::parse($record->token)));
+            $snapshot = Snapshot::fromGateway($this->client->details(Token::parse($record->token), $record->product === null));
             $record   = $this->store->update(static function (StoreData $data) use ($id, $snapshot) {
                 $current = $data->get($id);
                 if ($current !== null) {
