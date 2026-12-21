@@ -92,7 +92,7 @@ final class OldCredentials
     }
 
     /** 3.x's own reversal of its encryption; '' when the value cannot be read (key file missing or another one) */
-    private function reveal(string $value): string
+    private function reveal(#[\SensitiveParameter] string $value): string
     {
         if (!str_starts_with($value, 'enc:v1:')) {
             return $value;

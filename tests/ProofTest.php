@@ -11,6 +11,7 @@ use SslPlugin\Gateway\Environment;
 use SslPlugin\Gateway\HttpResponse;
 use SslPlugin\Gateway\TransportException;
 use SslPlugin\Order\Prover;
+use SslPlugin\Panel\SharedProofFiles;
 use SslPlugin\Order\Snapshot;
 use SslPlugin\Store\AccountStore;
 use SslPlugin\Store\Record;
@@ -53,6 +54,55 @@ $make = static function (string $dir, FakeUapi $uapi, FakeTransport $transport, 
 $done = new FakeTransport(new HttpResponse(204, ''));
 
 return [
+    'prover: a file the server shows on every website is not placed while it would prove somebody else\'s website' => static function () use ($home, $uapi, $make, $order, $file): void {
+        $shared = new class () implements SharedProofFiles {
+            /** @var string[] */
+            public array $others = [];
+            /** @var array<int,array{0:string,1:string[]}> */
+            public array $asked = [];
+            public int $placed = 0;
+
+            public function strangers(string $fileName, array $names): array
+            {
+                $this->asked[] = [$fileName, $names];
+
+                return $this->others;
+            }
+
+            public function place(string $websiteFolder, string $fileName, string $content): string
+            {
+                $this->placed++;
+
+                return $websiteFolder . '/.well-known/pki-validation/' . $fileName;
+            }
+
+            public function remove(string $path): void
+            {
+            }
+        };
+        $dir = $home();
+        $u   = $uapi($dir);
+        $store  = new AccountStore($dir, 'server-a');
+        $record = Record::create();
+        $record->token = rtrim(base64_encode(str_repeat('Ab3#', 10)), '=');
+        $record->stage = Snapshot::STAGE_PENDING;
+        $record->names = ['example.tld', 'other.tld'];
+        $store->update(static fn (StoreData $d) => $d->put($record));
+        $prover  = new Prover(new Client(new FakeTransport(new HttpResponse(204, '')), new Environment(Environment::SANDBOX)), $store, new AccountDomains($u), $shared, new ProofDns($u), null);
+        $foreign = ['name' => 'other.tld'] + $file;
+
+        $shared->others = ['other.tld'];
+        $rows = $prover->prove($record->id, $order([$file, $foreign]))['names'];
+        same(['ABC123.txt', ['example.tld', 'other.tld']], $shared->asked[0], 'asked with every name the file proves');
+        same('manual', $rows[0]['state']);
+        check(str_contains($rows[0]['note'], 'other.tld') && !isset($rows[0]['file']), 'told why, and the file is not offered');
+        same(0, $shared->placed, 'nothing was put in place');
+
+        $shared->others = [];
+        $rows = $prover->prove($record->id, $order([$file, $foreign]))['names'];
+        same('placed', $rows[0]['state'], 'nobody else is proven: placed as before');
+        same(1, $shared->placed);
+    },
     'proof file: written into the website folder, readable by the web server, safe to repeat' => static function () use ($home): void {
         $dir  = $home();
         $path = (new ProofFile($dir))->place($dir . '/public_html', 'ABC123.txt', "one\ntwo");

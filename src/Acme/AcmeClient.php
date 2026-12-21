@@ -85,7 +85,7 @@ final class AcmeClient
      * @param string $hmacKey the EAB HMAC key, base64url
      * @return string the account's URL
      */
-    public function register(string $eabKid, string $hmacKey): string
+    public function register(string $eabKid, #[\SensitiveParameter] string $hmacKey): string
     {
         $url       = (string)$this->directory()['newAccount'];
         $protected = self::b64(self::json(['alg' => 'HS256', 'kid' => $eabKid, 'url' => $url]));
