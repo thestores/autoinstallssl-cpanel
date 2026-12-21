@@ -57,6 +57,14 @@ final class Redeemer
     public static function apply(Record $record, Snapshot $snapshot): void
     {
         $was = $record->stage;
+        if ($snapshot->stage === Snapshot::STAGE_UNKNOWN
+            && in_array($was, [Snapshot::STAGE_NEW, Snapshot::STAGE_PENDING, Snapshot::STAGE_ISSUED, Snapshot::STAGE_ENDED], true)) {
+            // a status word not known here (or none): noted, but the stage, its timers and the switch to e-mail stay
+            $record->vendorStatus = $snapshot->vendorStatus;
+            $record->checkedAt    = time();
+
+            return;
+        }
         // Right after an order or a reissue is sent the Gateway may show the order without its names for a moment,
         // which reads as "not set up". A record that already has its key was sent: it is waiting, not new.
         $record->stage        = $snapshot->stage === Snapshot::STAGE_NEW && $record->keyId !== '' ? Snapshot::STAGE_PENDING : $snapshot->stage;

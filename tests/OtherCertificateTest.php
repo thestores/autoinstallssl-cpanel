@@ -152,6 +152,21 @@ return [
         same([], $uapi->state['installs']);
         same(['example.tld'], array_keys((array)$again['record']->away));
     },
+    'a website the first install failed on, still with the certificate it had before, is tried again' => static function () use ($home, $cpanel, $record, $installer, $other): void {
+        $dir  = $home();
+        $uapi = $cpanel($other['cert']);
+        $id   = $record($dir);
+        (new AccountStore($dir, 's'))->update(static function (StoreData $d) use ($id): void {
+            $r = $d->get($id);
+            $r->installed['sites']        = []; // it failed there
+            $r->installed['installed_at'] = time() + 60; // and the certificate there is older than this install
+            $d->put($r);
+        });
+        $done = $installer($dir, $uapi)->install($id);
+        same(['example.tld'], $uapi->state['installs'], 'installed this time');
+        same(null, $done['record']->away);
+        same(['example.tld'], $done['record']->installed['sites']);
+    },
     'the owner asks for it: the certificate is put back' => static function () use ($home, $cpanel, $record, $installer, $other, $ours): void {
         $dir  = $home();
         $uapi = $cpanel($other['cert']);

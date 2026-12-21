@@ -217,8 +217,10 @@ return [
         same(Enroller::OPERATION, $record->operation['name']);
         same(['key-1'], $record->keysInUse(), 'the key is protected while unknown');
 
-        $again = throws(EnrollException::class, static fn () => $enroller($dir, new FakeTransport($ok($placed)), $u)->enroll($id, EnrollRequest::fromForm($form, new AccountDomains($u))));
+        $second = new FakeTransport($ok($empty));
+        $again  = throws(EnrollException::class, static fn () => $enroller($dir, $second, $u)->enroll($id, EnrollRequest::fromForm($form, new AccountDomains($u))));
         check(str_contains($again->getMessage(), 'being set up right now'), 'no second order while the first is unknown');
+        same(['GET'], array_column($second->sent, 'method'), 'only looked');
 
         // still empty a moment later: nothing changes yet
         same(Enroller::OPERATION, $enroller($dir, new FakeTransport($ok($empty)), $u)->settle($id)->operation['name']);
@@ -228,7 +230,40 @@ return [
         same('key-1', $done->keyId);
         same(Snapshot::STAGE_PENDING, $done->stage);
     },
-    'enroll: an order that never appears is given up after five minutes' => static function () use ($home, $tss, $setup, $enroller, $uapi, $empty, $ok): void {
+    'enroll: a second try after five minutes first settles the first one, never orders blind' => static function () use ($home, $tss, $setup, $enroller, $uapi, $form, $placed, $ok): void {
+        $dir   = $home();
+        $id    = $setup($dir, $tss);
+        $u     = $uapi();
+        $store = new AccountStore($dir, 's');
+        $open  = static function () use ($store, $id): void {
+            $store->update(static function (StoreData $d) use ($id): void {
+                $r = $d->get($id);
+                $r->begin(Enroller::OPERATION, 't', ['key_id' => 'key-9', 'key_type' => 'rsa2048']);
+                $r->ownsKey('key-9');
+                $r->operation['started_at'] = time() - 600;
+                $d->put($r);
+            });
+        };
+
+        // the Gateway cannot be asked: whether the first was placed is unknown, so no second order
+        $open();
+        $down = new FakeTransport(new TransportException('down', false));
+        $e    = throws(EnrollException::class, static fn () => $enroller($dir, $down, $u)->enroll($id, EnrollRequest::fromForm($form, new AccountDomains($u))));
+        check(str_contains($e->getMessage(), 'being set up right now'), 'held back');
+        same([], array_values(array_filter(array_column($down->sent, 'method'), static fn (string $m): bool => $m !== 'GET')), 'nothing sent but a look');
+        check(in_array('key-9', $store->read()->get($id)->keysInUse(), true), 'the first key is still protected');
+
+        // the first one was placed after all: the record takes it with its key, nothing is ordered again
+        $look = new FakeTransport($ok($placed));
+        $e    = throws(EnrollException::class, static fn () => $enroller($dir, $look, $u)->enroll($id, EnrollRequest::fromForm($form, new AccountDomains($u))));
+        check(str_contains($e->getMessage(), 'already set up'), 'says so');
+        same(['GET'], array_column($look->sent, 'method'));
+        $record = $store->read()->get($id);
+        same('key-9', $record->keyId);
+        same(Snapshot::STAGE_PENDING, $record->stage);
+        same(null, $record->operation);
+    },
+    'enroll: an order that never appears is given up after five minutes, its key kept a week' => static function () use ($home, $tss, $setup, $enroller, $uapi, $empty, $ok): void {
         $dir   = $home();
         $id    = $setup($dir, $tss);
         $store = new AccountStore($dir, 's');
@@ -241,6 +276,9 @@ return [
         $record = $enroller($dir, new FakeTransport($ok($empty)), $uapi())->settle($id);
         same(null, $record->operation);
         same(Snapshot::STAGE_NEW, $record->stage);
+        check(in_array('key-9', $record->keysInUse(), true), 'kept: the authority may still issue for it');
+        $record->heldKeys['key-9'] = time() - 1;
+        same([], $record->keysInUse(), 'free once the week is over');
     },
     'enroll: cPanel cannot make a key: nothing is sent' => static function () use ($home, $tss, $setup, $enroller, $uapi, $form, $placed, $ok): void {
         $dir       = $home();

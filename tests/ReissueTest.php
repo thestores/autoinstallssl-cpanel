@@ -134,6 +134,9 @@ return [
         $record = Record::create();
         $record->stage = Snapshot::STAGE_ISSUED;
         check(!Reissuer::due($record), 'nothing installed: nothing to replace');
+        $record = $at(10, 200);
+        $record->installed['sites'] = [];
+        check(!Reissuer::due($record), 'on no website any more: no replacement');
     },
     'reissue rule: failed attempts wait longer each time' => static function () use ($home, $add, $read): void {
         $dir    = $home();
@@ -251,6 +254,7 @@ return [
         });
         $record = $reissuer($dir, new FakeTransport([$issued, $files($old)]), $cpanel($dir))->settle($id);
         check($record->operation === null && $record->keyId === 'key-old' && $record->reissueFailures === 1, 'closed and counted');
+        check(in_array('key-new', $record->keysInUse(), true), 'its key is kept a week: the authority may still issue for it');
     },
     'page: "replace now" explains, needs our form and the ticked box, then starts exactly one request' => static function () use ($home, $add, $read, $cpanel, $issued, $running, $posts): void {
         $dir   = $home();

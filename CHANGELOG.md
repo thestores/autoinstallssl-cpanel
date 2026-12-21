@@ -14,6 +14,14 @@ versions installed with `packaging/install.sh`.
   the account; the error is written to the activity log.
 - Fixed (ACME subscription): a certificate whose install failed is installed again later instead of being ordered
   again every hour, and a website the panel could not read for a moment no longer gets a new certificate.
+- Fixed: sending the order form again after an unconfirmed order first checks whether that order was placed, so its
+  key is never lost; the key of an order or replacement given up without a clear answer is kept for a week, in case
+  the certificate authority still issues for it.
+- Fixed: an answer with a status word the plugin does not know no longer resets the waiting time and the switch from
+  DNS to e-mail.
+- Fixed: a website the first install failed on, which still has the certificate it had before, is tried again on the
+  daily look instead of being taken for the owner's own choice; a certificate on no website is not replaced
+  automatically.
 
 ## 4.1.0 – 2026-12-21
 - New: for a 64-character token the plugin now reads the rules of the certificate type (DV / OV / EV, whether a

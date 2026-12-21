@@ -41,6 +41,12 @@ final class Record
      * @var array<string,mixed>|null
      */
     public ?array $operation = null;
+    /**
+     * keys of a step given up without a clear answer (never confirmed, never refused): key ID => until
+     * when it is kept. A certificate authority may still issue for such a key a little later; with the key kept, the
+     * certificate can be installed. @var array<string,int>|null
+     */
+    public ?array $heldKeys = null;
 
     /**
      * The certificate now installed by the plugin: {serial, not_before, not_after, names, key_id, installed_at}.
@@ -140,7 +146,7 @@ final class Record
         'id' => 'id', 'token' => 'token', 'vendor' => 'vendor', 'environment' => 'environment',
         'product_id' => 'productId', 'order_ref' => 'orderRef', 'stage' => 'stage', 'vendor_status' => 'vendorStatus',
         'names' => 'names', 'key_id' => 'keyId', 'key_type' => 'keyType', 'csr_id' => 'csrId',
-        'own_key_ids' => 'ownKeyIds', 'own_csr_ids' => 'ownCsrIds', 'operation' => 'operation', 'installed' => 'installed',
+        'own_key_ids' => 'ownKeyIds', 'own_csr_ids' => 'ownCsrIds', 'operation' => 'operation', 'held_keys' => 'heldKeys', 'installed' => 'installed',
         'proofs' => 'proofs', 'rechecked_at' => 'recheckedAt', 'install_tried_at' => 'installTriedAt',
         'reissue_tried_at' => 'reissueTriedAt', 'reissue_failures' => 'reissueFailures',
         'unseen_since' => 'unseenSince', 'lost_sites_at' => 'lostSitesAt', 'files_seen_at' => 'filesSeenAt', 'foreign' => 'foreign', 'manage' => 'manage',
@@ -218,6 +224,11 @@ final class Record
     public function keysInUse(): array
     {
         $ids = [$this->keyId, (string)($this->installed['key_id'] ?? ''), (string)($this->operation['data']['key_id'] ?? '')];
+        foreach ((array)$this->heldKeys as $id => $until) {
+            if ((int)$until > time()) {
+                $ids[] = (string)$id;
+            }
+        }
 
         return array_values(array_unique(array_filter($ids, static fn (string $id): bool => $id !== '')));
     }
@@ -228,8 +239,18 @@ final class Record
         $this->operation = ['name' => $name, 'started_at' => time(), 'trace_id' => $traceId, 'data' => $data];
     }
 
-    public function finish(): void
+    /** how long the key of a step that ended without being taken is kept (seconds) */
+    public const KEY_HOLD = 7 * 86400;
+
+    /** @param bool $holdKey the step ends without a clear answer: its key is kept for KEY_HOLD, not freed at once */
+    public function finish(bool $holdKey = false): void
     {
+        $key  = (string)($this->operation['data']['key_id'] ?? '');
+        $held = array_filter((array)$this->heldKeys, static fn (mixed $until): bool => (int)$until > time());
+        if ($holdKey && $key !== '' && $key !== $this->keyId && $key !== (string)($this->installed['key_id'] ?? '')) {
+            $held[$key] = time() + self::KEY_HOLD;
+        }
+        $this->heldKeys  = $held === [] ? null : $held;
         $this->operation = null;
     }
 }

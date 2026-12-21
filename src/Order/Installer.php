@@ -401,6 +401,13 @@ final class Installer
             if (!self::covers($names, $site)) {
                 continue;
             }
+            // a website this certificate never reached (it failed there) and that still has the certificate it had
+            // before ours: not a choice of the owner, so the install is tried there again
+            $since = (int)($record->installed['installed_at'] ?? 0);
+            if ($since > 0 && !in_array($site, (array)($record->installed['sites'] ?? []), true) && !isset($record->away[$site])
+                && (int)($data['validFrom_time_t'] ?? 0) <= $since) {
+                continue;
+            }
             $issuer = $data['issuer']['O'] ?? ($data['issuer']['CN'] ?? '');
             $away[$site] = [
                 'fingerprint' => (string)$now['fingerprint'],
