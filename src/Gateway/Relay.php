@@ -242,13 +242,7 @@ final class Relay
             if (!is_array($row) || !is_string($row['id'] ?? null) || ($row['category'] ?? 'tls') !== 'tls') {
                 continue;
             }
-            $flag = static fn (mixed $v): ?bool => is_bool($v) ? $v : null;
-            $list[$row['id']] = [
-                'validation'  => strtoupper((string)($row['validation'] ?? '')),
-                'dcv'         => array_values(array_filter((array)($row['dcv'] ?? []), 'is_string')),
-                'common_name' => ['wildcard_allowed' => $flag($row['common_name']['wildcard_allowed'] ?? null), 'single_allowed' => $flag($row['common_name']['single_allowed'] ?? null)],
-                'san'         => ['max' => is_int($row['san']['max'] ?? null) ? $row['san']['max'] : null, 'wildcard_allowed' => $flag($row['san']['wildcard_allowed'] ?? null)],
-            ];
+            $list[$row['id']] = Client::productRules($row);
         }
         $this->updateJson('products-' . $mode . '.json', static fn (): array => ['time' => time(), 'list' => $list]);
 

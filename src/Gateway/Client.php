@@ -40,10 +40,50 @@ final class Client
         $this->logger = $logger;
     }
 
-    /** The order as it stands: status, names, validation values per name */
-    public function details(Token $token): array
+    /**
+     * The order as it stands: status, names, validation values per name.
+     *
+     * @param bool $withProduct for a GGS token, also read the product rules the order answer leaves out (validation
+     *                          type, wildcard rule, proof methods: GET .../{token}/product, G2) into items[0].product,
+     *                          the shape TSS answers get from the relay. Asked for only while a record has no product
+     *                          yet: the rules do not change during an order. Without them the answer stays as it is.
+     */
+    public function details(Token $token, bool $withProduct = false): array
     {
-        return $this->request('GET', $token, '');
+        $answer = $this->request('GET', $token, '');
+        if (!$withProduct || $token->vendor() !== Token::VENDOR_GGS || !is_array($answer['items'][0] ?? null) || isset($answer['items'][0]['product'])) {
+            return $answer;
+        }
+        try {
+            $product = $this->request('GET', $token, '/product');
+        } catch (GatewayException) {
+            // not offered (400 / 404) or not reachable now: asked again at the next check
+            return $answer;
+        }
+        if (isset($product['validation']) || isset($product['common_name'])) {
+            $answer['items'][0]['product'] = self::productRules($product);
+        }
+
+        return $answer;
+    }
+
+    /**
+     * The fields of a product (an element of GET /products, or GET .../{token}/product) the plugin uses: validation
+     * (DV / OV / EV), whether the main name may or must be a wildcard, the proof methods, the most extra names. No
+     * label, brand or price.
+     *
+     * @return array{validation:string,dcv:string[],common_name:array{wildcard_allowed:?bool,single_allowed:?bool},san:array{max:?int,wildcard_allowed:?bool}}
+     */
+    public static function productRules(array $row): array
+    {
+        $flag = static fn (mixed $v): ?bool => is_bool($v) ? $v : null;
+
+        return [
+            'validation'  => strtoupper((string)($row['validation'] ?? '')),
+            'dcv'         => array_values(array_filter((array)($row['dcv'] ?? []), 'is_string')),
+            'common_name' => ['wildcard_allowed' => $flag($row['common_name']['wildcard_allowed'] ?? null), 'single_allowed' => $flag($row['common_name']['single_allowed'] ?? null)],
+            'san'         => ['max' => is_int($row['san']['max'] ?? null) ? $row['san']['max'] : null, 'wildcard_allowed' => $flag($row['san']['wildcard_allowed'] ?? null)],
+        ];
     }
 
     /**

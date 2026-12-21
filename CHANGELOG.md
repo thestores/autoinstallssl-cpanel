@@ -3,6 +3,11 @@
 Short public list. 0.41.0 is the first signed release package (self-update); earlier versions were development
 versions installed with `packaging/install.sh`.
 
+## 4.1.0 – not released yet
+- New: for a 64-character token the plugin now reads the rules of the certificate type (DV / OV / EV, whether a
+  wildcard is allowed, the accepted proof methods) once per certificate, as it already did for 54-character tokens.
+  The order form can use them; certificates added earlier get them at their next check.
+
 ## 4.0.2 – 2026-12-21
 - Security: a certificate is installed without sending its private key: cPanel takes the fitting key from the
   account's own key store, where the keys of this plugin's orders are made. The key goes along only when cPanel

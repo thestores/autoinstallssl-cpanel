@@ -11,6 +11,7 @@ use SslPlugin\Gateway\HttpTransport;
 use SslPlugin\Gateway\InvalidTokenException;
 use SslPlugin\Gateway\Token;
 use SslPlugin\Gateway\TransportException;
+use SslPlugin\Order\Snapshot;
 use SslPlugin\Support\Redactor;
 
 // made-up tokens in the two real formats (40 bytes -> 54 base64 characters; 64 hex characters)
@@ -168,5 +169,38 @@ return [
     'redactor: what the seller charged never reaches a log or a printout (G15)' => static function (): void {
         $order = ['order' => ['status' => 'active', 'total_amount' => 41.73, 'currency' => 'USD', 'Tax' => 8.76, 'items' => [['san' => ['single' => 2], 'price' => 10]]]];
         same(['order' => ['status' => 'active', 'currency' => 'USD', 'items' => [['san' => ['single' => 2]]]]], Redactor::data($order));
+    },
+    'G2: a GGS order without product rules reads them by token, once asked' => static function () use ($client, $ggs, $tss): void {
+        $order   = json_encode(['order' => ['id' => 9, 'status' => 'incomplete'], 'items' => [['id' => 1, 'product_id' => 45, 'domains' => []]]]);
+        // the shape of GET .../{token}/product as the Gateway sent it on 2026-12-21 (a single-name product: no "san")
+        $product = json_encode(['id' => 45, 'label' => 'PositiveSSL', 'type' => 'certificate', 'category' => 'tls', 'validation' => 'DV', 'vendor' => 'SECTIGO',
+            'dcv' => ['email', 'dns-txt', 'dns-cname', 'http', 'https'], 'common_name' => ['required' => true, 'ip_allowed' => true, 'single_allowed' => true, 'wildcard_allowed' => false]]);
+        $t = new FakeTransport([new HttpResponse(200, $order), new HttpResponse(200, $product)]);
+        $answer = $client($t)->details(Token::parse($ggs), true);
+        same(2, count($t->sent));
+        same('https://my.gogetssl.com/whmcs/v2/certificates/tls/' . $ggs . '/product', $t->sent[1]['url']);
+        check(!preg_grep('/^Authorization:/i', $t->sent[1]['headers']), 'the token alone, no credentials');
+        same(['validation' => 'DV', 'dcv' => ['email', 'dns-txt', 'dns-cname', 'http', 'https'], 'common_name' => ['wildcard_allowed' => false, 'single_allowed' => true],
+            'san' => ['max' => null, 'wildcard_allowed' => null]], $answer['items'][0]['product']);
+        $snap = Snapshot::fromGateway($answer);
+        same(['validation' => 'DV', 'wildcard' => 'no', 'dcv' => ['email', 'dns-txt', 'dns-cname', 'http', 'https']], $snap->product);
+
+        $t = new FakeTransport([new HttpResponse(200, $order), new HttpResponse(400, '{"code":"GEX-1","message":"Unsupported action"}')]);
+        $answer = $client($t)->details(Token::parse($ggs), true);
+        check(!isset($answer['items'][0]['product']) && Snapshot::fromGateway($answer)->product === null, 'refused: the answer stays as it was');
+        $t = new FakeTransport([new HttpResponse(200, $order), new TransportException('down', false)]);
+        same(9, $client($t)->details(Token::parse($ggs), true)['order']['id'], 'not reachable: the order still answers');
+
+        foreach ([[$ggs, false], [$tss, true]] as [$value, $ask]) {
+            $t = new FakeTransport(new HttpResponse(200, $order));
+            $client($t)->details(Token::parse($value), $ask);
+            same(1, count($t->sent), 'not asked, or a TSS token (the relay adds it)');
+        }
+        $t = new FakeTransport(new HttpResponse(200, json_encode(['order' => ['id' => 9], 'items' => [['product_id' => 45, 'product' => ['validation' => 'OV']]]])));
+        $client($t)->details(Token::parse($ggs), true);
+        same(1, count($t->sent), 'rules already in the answer');
+        $t = new FakeTransport(new HttpResponse(200, json_encode(['order' => ['id' => 9, 'status' => 'incomplete']])));
+        $client($t)->details(Token::parse($ggs), true);
+        same(1, count($t->sent), 'no order item');
     },
 ];
