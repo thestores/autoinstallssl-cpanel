@@ -22,6 +22,21 @@ versions installed with `packaging/install.sh`.
 - Fixed: a website the first install failed on, which still has the certificate it had before, is tried again on the
   daily look instead of being taken for the owner's own choice; a certificate on no website is not replaced
   automatically.
+- Faster background runs on large servers: accounts that never used the plugin are skipped, and an account with
+  nothing to look after no longer asks cPanel anything.
+- Fixed: a background run that overran its time is now really stopped, instead of running on into the next one.
+- Fixed (move from 3.x): an order whose 3.x entry could not be marked as moved is reported as failed and tried again,
+  and a 3.x order list cut short by a crash is no longer taken for an empty one (its folder is then never deleted).
+- Fixed (move from 3.x): a move that stops on an error no longer shows as "moving" in WHM for an hour; the server
+  log says it stopped.
+- Fixed (ACME subscription): when the ACME server no longer accepts the account (keys that ran out or were withdrawn),
+  the website's names are no longer tried one by one and marked as "not on the subscription".
+- New (ACME for AutoSSL): an optional "CAA domain of the certificate authority" in WHM settings, for an ACME server
+  that belongs to the seller rather than the authority. Without it, well-known ACME servers (Sectigo, ZeroSSL,
+  DigiCert and others) now give the right CAA domain; before, a seller's server name was taken for it, and AutoSSL
+  left out domains whose CAA record allowed the real authority.
+- Reloading a page or going back after a form no longer sends the form again (for example a second approval
+  e-mail): pages and WHM settings now show the result by a redirect.
 
 ## 4.1.0 – 2026-12-21
 - New: for a 64-character token the plugin now reads the rules of the certificate type (DV / OV / EV, whether a

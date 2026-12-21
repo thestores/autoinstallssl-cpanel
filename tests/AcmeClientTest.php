@@ -37,6 +37,9 @@ if (!class_exists('FakeAcmeServer')) {
         /** names whose http-01 proof fails */
         public array $proofFails = [];
         public int $orders = 0;
+        /** the EAB account was withdrawn: every order is refused as "unauthorized", with no names */
+        public bool $withdrawn = false;
+        public int $asked = 0;
         public int $finalized = 0;
         public ?string $jwk = null;
         /** @var array<string,string> path => content of the proof files the client placed */
@@ -92,6 +95,10 @@ if (!class_exists('FakeAcmeServer')) {
             }
             if ($path === '/order') {
                 $names = array_column($payload['identifiers'], 'value');
+                $this->asked++;
+                if ($this->withdrawn) {
+                    return $this->json(403, ['type' => 'urn:ietf:params:acme:error:unauthorized', 'detail' => 'Account is not authorized']);
+                }
                 $bad   = array_values(array_intersect($names, $this->notDelegated));
                 if ($bad !== []) {
                     // Sectigo's way: no sub-problems, the names in brackets
@@ -336,6 +343,7 @@ return [
         $e = AcmeException::fromAnswer(400, '{"type":"urn:ietf:params:acme:error:rejectedIdentifier","detail":"x","subproblems":[{"identifier":{"type":"dns","value":"B.test"}}]}');
         same(['b.test'], $e->names);
         check(!AcmeException::fromAnswer(429, '{"type":"urn:ietf:params:acme:error:rateLimited","detail":"slow down"}')->namesNotAllowed(), 'a rate limit is not a refusal of names');
+        check(!AcmeException::fromAnswer(403, '{"type":"urn:ietf:params:acme:error:unauthorized","detail":"External account binding is no longer valid"}')->namesNotAllowed(), 'unauthorized with no names is about the account, not the names');
         same('The ACME server answered HTTP 502.', AcmeException::fromAnswer(502, '<html>')->getMessage());
     },
 
@@ -379,6 +387,17 @@ return [
         same(2, $server->finalized);
     },
 
+    'acme own: an account the server no longer accepts is one refusal per website, not a hunt for names' => static function () use ($setup, $settings): void {
+        [$dir, $server, $issuer] = $setup();
+        $issuer->connect($settings($server), $server->terms);
+        $server->withdrawn = true;
+        $issuer->run();
+        same(2, $server->asked, 'one order request per website, no trial orders name by name');
+        same(0, $server->orders);
+        foreach ($issuer->websites() as $row) {
+            check(!in_array('refused', (array)($row['left_out'] ?? []), true), 'no name is marked as not on the subscription');
+        }
+    },
     'acme own: a refused name is asked again after an hour, without a new certificate while it is still refused' => static function () use ($setup, $settings): void {
         [$dir, $server, $issuer, $sites, $clock] = $setup([['name' => 'blog.test', 'type' => 'main_domain', 'root' => '/home/acc/blog.test']]);
         $server->notDelegated = ['www.blog.test'];

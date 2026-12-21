@@ -118,6 +118,15 @@ $write = static function (array $state): void {
     umask($old);
 };
 $write($state);
+// a run that dies on the way (a fatal error, a full disk) does not leave WHM saying "moving" for an hour
+register_shutdown_function(static function () use (&$state, $write): void {
+    if (($state['running'] ?? false) === true) {
+        $state['running']     = false;
+        $state['finished_at'] = time();
+        $write($state);
+        LogBook::server('error', 'The move from AutoInstall SSL 3.x stopped before it finished (see the PHP error log). It can be started again.');
+    }
+});
 
 $environment = Config::load()->environment();
 $sandbox     = $environment->mode() === \SslPlugin\Gateway\Environment::SANDBOX;

@@ -23,11 +23,14 @@ final class AcmeSettings
 
     private const KID  = '/^[A-Za-z0-9_-]{1,200}$/';
     private const HMAC = '/^[A-Za-z0-9_-]{16,400}$/';
+    private const CAA  = '/^(?=.{4,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/';
 
     public function __construct(
         public readonly string $directory,
         public readonly string $kid,
         private readonly string $hmac,
+        /** the authority's CAA domain (e.g. "sectigo.com"), when the ACME server's host does not tell it; '' = from the host */
+        public readonly string $caa = '',
     ) {
     }
 
@@ -40,9 +43,22 @@ final class AcmeSettings
         $directory = (string)($data['directory'] ?? '');
         $kid       = (string)($data['kid'] ?? '');
         $hmac      = (string)($data['hmac'] ?? '');
+        $caa       = strtolower((string)($data['caa'] ?? ''));
 
         return self::directoryError($directory) === null && self::kidError($kid) === null && self::hmacError($hmac) === null
-            ? new self($directory, $kid, $hmac) : null;
+            ? new self($directory, $kid, $hmac, self::caaError($caa) === null ? $caa : '') : null;
+    }
+
+    /** '' (taken from the server's host) or a domain name such as sectigo.com */
+    public static function caaError(string $caa): ?string
+    {
+        return $caa === '' || preg_match(self::CAA, $caa) ? null : 'Please enter the CAA domain of the certificate authority as a plain domain name, such as sectigo.com, or leave it empty.';
+    }
+
+    /** The same subscription with another CAA domain */
+    public function withCaa(string $caa): self
+    {
+        return new self($this->directory, $this->kid, $this->hmac, $caa);
     }
 
     /** The address as the host may paste it: an https URL, nothing after the path */
@@ -80,7 +96,7 @@ final class AcmeSettings
     /** What the WHM page may show: the server and the end of the key ID, never the HMAC key */
     public function hint(): string
     {
-        return $this->directory . ' / key ID ending ' . substr($this->kid, -4);
+        return $this->directory . ' / key ID ending ' . substr($this->kid, -4) . ($this->caa !== '' ? ' / CAA ' . $this->caa : '');
     }
 
     public function sameKeysAs(?self $other): bool
@@ -98,7 +114,7 @@ final class AcmeSettings
         $temp = $file . '.' . bin2hex(random_bytes(4)) . '.tmp';
         $old  = umask(0077);
         try {
-            $body = ['directory' => $this->directory, 'kid' => $this->kid, 'hmac' => $this->hmac];
+            $body = ['directory' => $this->directory, 'kid' => $this->kid, 'hmac' => $this->hmac] + ($this->caa !== '' ? ['caa' => $this->caa] : []);
             $ok   = @file_put_contents($temp, (string)json_encode($body, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n", LOCK_EX) !== false;
         } finally {
             umask($old);

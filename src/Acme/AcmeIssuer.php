@@ -367,7 +367,7 @@ final class AcmeIssuer
                         try {
                             $client->newOrder([$name]);
                         } catch (AcmeException $one) {
-                            if ($one->namesNotAllowed()) {
+                            if ($one->namesNotAllowed() || $one->type === 'unauthorized') { // one name asked: it is about that name
                                 $bad[] = $name;
                             }
                         }

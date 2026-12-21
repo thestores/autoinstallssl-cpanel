@@ -15,6 +15,8 @@ final class OldStore
 {
     public const FOLDER = '.autoinstallssl';
     public const FILE   = 'subscriptions.json';
+    /** a copy of the list as this plugin last wrote it: the list itself is rewritten in place, under 3.x's lock */
+    public const COPY   = 'subscriptions.json.moving';
 
     public function __construct(private readonly string $home)
     {
@@ -53,7 +55,29 @@ final class OldStore
         flock($fh, LOCK_UN);
         fclose($fh);
 
-        return self::decode((string)$raw);
+        return self::decode((string)$raw) ?? $this->copy() ?? [];
+    }
+
+    /** False when the list is there but cannot be read as one (cut short by a crash, say): nothing may be concluded from it. */
+    public function readable(): bool
+    {
+        if (!$this->exists()) {
+            return true;
+        }
+        $raw = @file_get_contents($this->path());
+
+        return is_string($raw) && self::decode($raw) !== null;
+    }
+
+    /** @return array<string,array<string,mixed>>|null */
+    private function copy(): ?array
+    {
+        $file = dirname($this->path()) . '/' . self::COPY;
+        if (!is_file($file) || is_link($file)) {
+            return null;
+        }
+
+        return self::decode((string)@file_get_contents($file));
     }
 
     /**
@@ -71,18 +95,25 @@ final class OldStore
             return false;
         }
         flock($fh, LOCK_EX);
-        $rows = self::decode((string)stream_get_contents($fh));
+        $rows = self::decode((string)stream_get_contents($fh)) ?? $this->copy() ?? [];
         $ok   = false;
         if (is_array($rows[$order] ?? null)) {
             $row = $change($rows[$order]);
             if (is_array($row)) {
                 $rows[$order] = $row;
                 $json = json_encode($rows, JSON_PRETTY_PRINT);
-                if (is_string($json)) {
+                // the whole new list goes to a copy first (written aside, then renamed into place): a crash while
+                // the list itself is rewritten leaves the copy to read from. The list keeps its own file, as 3.x
+                // locks that file itself.
+                $copy = dirname($this->path()) . '/' . self::COPY;
+                $temp = $copy . '.' . bin2hex(random_bytes(4));
+                if (is_string($json) && @file_put_contents($temp, $json) === strlen($json) && @chmod($temp, 0600) && @rename($temp, $copy)) {
                     ftruncate($fh, 0);
                     rewind($fh);
                     $ok = fwrite($fh, $json) === strlen($json);
                     fflush($fh);
+                } else {
+                    @unlink($temp);
                 }
             }
         }
@@ -101,6 +132,9 @@ final class OldStore
         $dir = rtrim($this->home, '/') . '/' . self::FOLDER;
         if (is_link($dir)) {
             return @unlink($dir);
+        }
+        if (!$this->readable()) {
+            return false; // an order list that cannot be read is no proof that every order was moved
         }
 
         return !is_dir($dir) || self::wipe($dir);
@@ -123,12 +157,12 @@ final class OldStore
         return @rmdir($dir);
     }
 
-    /** @return array<string,array<string,mixed>> */
-    private static function decode(string $raw): array
+    /** @return array<string,array<string,mixed>>|null null: not an order list (empty or cut short) */
+    private static function decode(string $raw): ?array
     {
-        $data = $raw === '' ? [] : json_decode($raw, true);
+        $data = json_decode($raw, true);
         if (!is_array($data)) {
-            return [];
+            return null;
         }
         $rows = [];
         foreach ($data as $key => $row) {

@@ -76,6 +76,9 @@ if ($runAs === '') {
     exit(1);
 }
 $job = __DIR__ . '/sslplugin.php';
+// the account's own run is stopped by the system a little before the scheduler gives up on it: stopping runuser
+// alone would leave its PHP running on, into the next run
+$limit = is_executable('/usr/bin/timeout') ? ['/usr/bin/timeout', '-s', 'KILL', (string)(SP_TIMEOUT - 15)] : [];
 
 // the overview so far: an account that could not be run this time keeps its last known rows
 $known    = is_readable(Index::FILE) ? json_decode((string)file_get_contents(Index::FILE), true) : null;
@@ -101,9 +104,14 @@ foreach ($jobs ? (glob('/var/cpanel/users/*') ?: []) : [] as $file) {
     if (file_exists('/var/cpanel/suspended/' . $user)) {
         continue; // a suspended account is left as it is
     }
+    $folder = (string)$account['dir'] . '/' . \SslPlugin\Store\AccountStore::DIR_NAME;
+    if (!file_exists($folder) && !is_link($folder)) {
+        unset($accounts[$user]); // never used the plugin: no run needed (on a big server, most accounts)
+        continue;
+    }
 
     $process = proc_open(
-        array_merge([$runAs, '-u', $user, '--', SP_PHP, $job, 'job:run'], $sites ? ['--sites'] : []),
+        array_merge([$runAs, '-u', $user, '--'], $limit, [SP_PHP, $job, 'job:run'], $sites ? ['--sites'] : []),
         [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes,
         '/',
