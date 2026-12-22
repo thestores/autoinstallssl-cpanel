@@ -4,9 +4,9 @@ Short public list. 0.41.0 is the first signed release package (self-update); ear
 versions installed with `packaging/install.sh`.
 
 ## 4.1.3-dev – 2026-12-22
-- Fixed: certificate data written by the AutoInstall SSL Agent on this server (it runs in jailshell, where the machine ID
-  is not visible) is no longer taken for an account moved from another server. Before, everything for that account
-  paused until the owner confirmed the move in cPanel.
+- Fixed: certificate data written on this server from a jailed shell (where the machine ID is not visible) is no
+  longer taken for an account moved from another server. Before, everything for that account paused until the owner
+  confirmed the move in cPanel.
 
 ## 4.1.2 – 2026-12-22
 - Internal: the largest parts of the code were split into smaller ones and repeated code was merged. Nothing changes

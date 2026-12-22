@@ -27,8 +27,8 @@ final class ServerId
     }
 
     /**
-     * The ID from the host name alone: what current() gives where /etc/machine-id is not visible. The AutoInstall
-     * SSL Agent writes the store with it, because its cron runs in jailshell; it is the same server.
+     * The ID from the host name alone: what current() gives where /etc/machine-id is not visible. A store
+     * written from a jailed shell (cron in jailshell, for example) carries it; it is the same server.
      */
     public static function byHostName(): string
     {
