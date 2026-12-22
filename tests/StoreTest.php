@@ -163,7 +163,7 @@ return [
         check(ServerId::current($dir . '/a') !== ServerId::current($dir . '/b'), 'two machines, two IDs');
         same(32, strlen(ServerId::current($dir . '/missing')));
     },
-    'store: a store the agent wrote with the host-name ID belongs to this server, and the next change writes our own ID' => static function () use ($home, $record): void {
+    'store: a store written with the host-name ID (jailed shell) belongs to this server, and the next change writes our own ID' => static function () use ($home, $record): void {
         $dir = $home();
         (new AccountStore($dir, 'host-id'))->update(static fn (StoreData $d) => $d->put($record()));
         $plugin = new AccountStore($dir, 'machine-id', 20, ['host-id']);
