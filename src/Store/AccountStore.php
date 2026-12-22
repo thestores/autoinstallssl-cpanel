@@ -29,8 +29,10 @@ final class AccountStore
      * @param string $home    the account's home directory
      * @param string $serverId ServerId::current() of this server
      * @param int    $lockWait seconds to wait for another run before giving up
+     * @param string[] $alsoThisServer other IDs of this same server (ServerId::alsoThisServer()): a store written with
+     *                                one of them is not taken for a moved one, and the next change writes $serverId
      */
-    public function __construct(string $home, private readonly string $serverId, private readonly int $lockWait = 20)
+    public function __construct(string $home, private readonly string $serverId, private readonly int $lockWait = 20, private readonly array $alsoThisServer = [])
     {
         $home = rtrim($home, '/');
         if ($home === '' || !is_dir($home)) {
@@ -138,7 +140,16 @@ final class AccountStore
      */
     public function isFromAnotherServer(StoreData $data): bool
     {
-        return $data->serverId !== '' && $data->all() !== [] && !hash_equals($data->serverId, $this->serverId);
+        if ($data->serverId === '' || $data->all() === [] || hash_equals($data->serverId, $this->serverId)) {
+            return false;
+        }
+        foreach ($this->alsoThisServer as $id) {
+            if ($id !== '' && hash_equals($data->serverId, $id)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function load(): StoreData

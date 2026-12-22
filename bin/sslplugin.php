@@ -71,7 +71,7 @@ $store       = static function (): AccountStore {
     // the real home of the running user, not $HOME, which sudo and cron may leave pointing elsewhere
     $user = posix_getpwuid(posix_geteuid());
 
-    return new AccountStore((string)($user['dir'] ?? ''), ServerId::current());
+    return new AccountStore((string)($user['dir'] ?? ''), ServerId::current(), 20, ServerId::alsoThisServer());
 };
 $print = static function (mixed $data): void {
     echo json_encode(Redactor::data($data), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";

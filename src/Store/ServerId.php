@@ -23,6 +23,32 @@ final class ServerId
             $source = 'host:' . strtolower((string)gethostname());
         }
 
+        return self::hash($source);
+    }
+
+    /**
+     * The ID from the host name alone: what current() gives where /etc/machine-id is not visible. The AutoInstall
+     * SSL Agent writes the store with it, because its cron runs in jailshell; it is the same server.
+     */
+    public static function byHostName(): string
+    {
+        return self::hash('host:' . strtolower((string)gethostname()));
+    }
+
+    /**
+     * The other IDs a store written on this server may carry (for AccountStore's $alsoThisServer).
+     *
+     * @return string[]
+     */
+    public static function alsoThisServer(): array
+    {
+        $host = self::byHostName();
+
+        return $host === self::current() ? [] : [$host];
+    }
+
+    private static function hash(string $source): string
+    {
         return substr(hash('sha256', 'sslplugin-server:' . $source), 0, 32);
     }
 }

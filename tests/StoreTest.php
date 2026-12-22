@@ -163,4 +163,19 @@ return [
         check(ServerId::current($dir . '/a') !== ServerId::current($dir . '/b'), 'two machines, two IDs');
         same(32, strlen(ServerId::current($dir . '/missing')));
     },
+    'store: a store the agent wrote with the host-name ID belongs to this server, and the next change writes our own ID' => static function () use ($home, $record): void {
+        $dir = $home();
+        (new AccountStore($dir, 'host-id'))->update(static fn (StoreData $d) => $d->put($record()));
+        $plugin = new AccountStore($dir, 'machine-id', 20, ['host-id']);
+        check(!$plugin->isFromAnotherServer($plugin->read()), 'the host-name ID counts as this server');
+        $plugin->update(static fn (StoreData $d) => null);
+        same('machine-id', $plugin->read()->serverId, 'rewritten with the machine ID');
+        $other = new AccountStore($dir, 'elsewhere', 20, ['other-host']);
+        check($other->isFromAnotherServer($other->read()), 'another server still notices the move');
+    },
+    'store: the host-name ID is what current() gives without a machine ID, and no alias when they agree' => static function (): void {
+        same(ServerId::current('/nonexistent-machine-id'), ServerId::byHostName());
+        check(!in_array(ServerId::current(), ServerId::alsoThisServer(), true), 'never the own ID as an alias');
+        same(ServerId::current() === ServerId::byHostName() ? [] : [ServerId::byHostName()], ServerId::alsoThisServer());
+    },
 ];

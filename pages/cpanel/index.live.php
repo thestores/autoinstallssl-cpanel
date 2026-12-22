@@ -37,7 +37,7 @@ $log    = null;
 
 try {
     $account = posix_getpwuid(posix_geteuid());
-    $store   = new AccountStore((string)($account['dir'] ?? ''), ServerId::current());
+    $store   = new AccountStore((string)($account['dir'] ?? ''), ServerId::current(), 20, ServerId::alsoThisServer());
     $log     = new ActivityLog($store->directory());
     $app     = new CpanelApp(
         $store,
