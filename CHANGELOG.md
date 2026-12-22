@@ -3,7 +3,7 @@
 Short public list. 0.41.0 is the first signed release package (self-update); earlier versions were development
 versions installed with `packaging/install.sh`.
 
-## 4.1.3-dev – 2026-12-22
+## 4.1.3 – 2026-12-22
 - Fixed: certificate data written on this server from a jailed shell (where the machine ID is not visible) is no
   longer taken for an account moved from another server. Before, everything for that account paused until the owner
   confirmed the move in cPanel.
