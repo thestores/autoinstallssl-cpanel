@@ -3,6 +3,10 @@
 Short public list. 0.41.0 is the first signed release package (self-update); earlier versions were development
 versions installed with `packaging/install.sh`.
 
+## 4.1.2 – 2026-12-22
+- Internal: the largest parts of the code were split into smaller ones and repeated code was merged. Nothing changes
+  in how the plugin works or looks.
+
 ## 4.1.1 – 2026-12-21
 - Changed: the background job now runs every 5 minutes instead of every 10, so an order waiting for its
   certificate is looked at every 5 minutes and a new certificate is installed sooner. An installed certificate is
