@@ -39,4 +39,10 @@ final class GatewayException extends \RuntimeException
     {
         return in_array($this->kind, [self::KIND_NETWORK, self::KIND_UNAVAILABLE], true);
     }
+
+    /** What the customer can quote to support: the kind of failure, the HTTP code when there was one, and the trace ID. */
+    public function reference(string $trace): string
+    {
+        return strtoupper($this->kind) . ($this->httpCode ? '-' . $this->httpCode : '') . ' · ' . $trace;
+    }
 }

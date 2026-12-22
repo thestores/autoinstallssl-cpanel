@@ -175,158 +175,29 @@ final class Prover
         if ($record === null || $snapshot->stage !== Snapshot::STAGE_PENDING) {
             return ['names' => [], 'asked' => false, 'note' => ''];
         }
-        $proofs  = $record->proofs ?? [];
-        $waits   = $record->waits ?? [];
-        $mailed  = $record->mailed ?? [];
-        // names the authority already said were proven (Sectigo OV / EV: the domain is done, the organisation not yet,
-        // while the order answer still shows the name open): asking again only brings the same refusal
-        $confirmed = $record->confirmed ?? [];
-        $now     = time();
-        $rows    = [];
-        $fresh   = false;
-        $open    = [];
-        $dnsRows = [];
-        $reread  = false;
-        // the names each validation file proves: one file of Sectigo or DigiCert usually stands for the whole order
-        $byFile  = [];
+        $run    = new ProofRun($record, $ask, $fallback);
+        $byFile = self::namesByFile($snapshot);
+        $rows   = [];
         foreach ($snapshot->domains as $domain) {
-            if ($domain->isAutomatic() && $domain->fileName !== '' && !$domain->isValidated()) {
-                $byFile[$domain->fileName][] = $domain->name;
+            if ($this->backToDns($run, $domain)) {
+                // this name only: it is placed once the order is read again
+                $rows[] = ['name' => $domain->name, 'method' => $domain->method, 'state' => self::STATE_WAITING, 'note' => ''];
+                continue;
             }
-        }
-
-        foreach ($snapshot->domains as $domain) {
-            $row = ['name' => $domain->name, 'method' => $domain->method, 'state' => self::STATE_WAITING, 'note' => ''];
-            if (($waits[$domain->name]['want'] ?? '') === 'dns' && !$domain->isValidated() && !isset($confirmed[$domain->name])
-                && ($domain->method === DomainState::METHOD_HTTP || $domain->method === DomainState::METHOD_HTTPS)) {
-                // asked as "DNS record", shown as "file": changed back once, then the order is read again
-                $waits[$domain->name] = ['method' => 'dns', 'since' => $now];
-                try {
-                    $this->client->changeValidation(Token::parse($record->token), $domain->name, DomainState::METHOD_DNS);
-                    $reread = true;
-                    $rows[] = $row; // this name only: it is placed once the order is read again
-                    continue;
-                } catch (GatewayException $e) {
-                    $waits[$domain->name] = ['method' => 'http', 'since' => $now]; // stays with the file
-                }
-            }
-            if ($domain->isValidated() || isset($confirmed[$domain->name])) {
-                $row['state'] = self::STATE_PROVEN;
-                $row['proven'] = true;
-            } elseif ($domain->method === DomainState::METHOD_EMAIL) {
-                $row['state'] = self::STATE_EMAIL;
-                $row['email'] = $domain->email;
-                if (isset($mailed[$domain->name]) && ($domain->email === '' || $domain->email === ($mailed[$domain->name]['to'] ?? ''))) {
-                    $row['note'] = Lang::t(self::CHANGED_NOTE);
-                }
-            } elseif ($domain->method === DomainState::METHOD_DNS && $fallback && ($to = $this->toEmail($record, $domain, $waits, $mailed, $now)) !== '') {
-                $row['method'] = DomainState::METHOD_EMAIL;
-                $row['state']  = self::STATE_EMAIL;
-                $row['email']  = $to;
-                $row['note']   = Lang::t(self::CHANGED_NOTE);
-            } elseif ($domain->method === DomainState::METHOD_DNS) {
-                $proof = $this->dnsProof($domain, $row);
-                $fresh = $this->remember($proofs, $domain->name, $proof) || $fresh;
-            } elseif ($domain->isAutomatic()) {
-                $proof = $this->fileProof($domain, $row, $byFile[$domain->fileName] ?? [$domain->name]);
-                $new   = $this->remember($proofs, $domain->name, $proof);
-                $fresh = $new || $fresh;
-                if ($proof !== null && ($new || $ask)) {
-                    $this->lookAt($domain, $row); // a new file, or the customer asks: is it visible from outside?
-                }
-            }
-            if ($row['state'] === self::STATE_PLACED || $row['state'] === self::STATE_MANUAL) {
-                $open[] = $domain->name;
-                if (isset($row['dns'])) {
-                    $dnsRows[$domain->name] = $row;
-                }
-            }
-            // since when this name has been waiting for a file or a DNS proof
-            $way = $row['method'] === DomainState::METHOD_DNS ? 'dns' : ($row['method'] === DomainState::METHOD_HTTP || $row['method'] === DomainState::METHOD_HTTPS ? 'http' : '');
-            if ($way === '' || $row['state'] === self::STATE_PROVEN || $row['state'] === self::STATE_EMAIL) {
-                unset($waits[$domain->name]);
-            } elseif (($waits[$domain->name]['method'] ?? '') !== $way) {
-                $waits[$domain->name] = ['method' => $way, 'since' => $now];
-            }
-            if ($fallback && $way !== '' && $row['state'] === self::STATE_WAITING && !$domain->isValidated()
-                && ($way === 'http' ? $domain->fileName === '' || $domain->value === '' : $domain->value === '')
-                && !isset($waits[$domain->name]['asked'])
-                && $now - (int)($waits[$domain->name]['since'] ?? $now) >= self::DETAILS_AFTER) {
-                $waits[$domain->name]['asked'] = $now; // once per name and way, refused or not
-                try {
-                    $this->client->changeValidation(Token::parse($record->token), $domain->name, $domain->method);
-                    $reread = true;
-                } catch (GatewayException $e) {
-                    // the customer can still choose another way on the page
-                }
-            }
+            $row = $this->row($run, $domain, $byFile[$domain->fileName] ?? [$domain->name]);
+            $this->noteWait($run, $domain, $row);
             $rows[] = $row;
         }
+        [$rows, $asked, $note] = $this->askForCheck($run, $rows);
 
-        // Ask the authority to look. Nothing is asked right after a proof was put in place: the customer asks with
-        // the button (not within BUTTON_AFTER), and the background job asks once the newest proof has been there
-        // for FIRST_RECHECK_AFTER. A check that is asked for and finds nothing is held against the order: for about
-        // an hour the authority does not look again, whatever is asked (seen with Sectigo on 2026-12-14, where a
-        // check asked a second before the DNS service gave the record out cost the customer that hour).
-        $asked = false;
-        $note  = '';
-        $last  = $record->recheckedAt;
-        if ($open !== [] && $ask) {
-            $since = 0;
-            foreach ($open as $name) {
-                $since = max($since, (int)($proofs[$name]['placed_at'] ?? 0), (int)($waits[$name]['since'] ?? 0));
-            }
-            if ($fallback && $now - $since < self::FIRST_RECHECK_AFTER) {
-                // the job comes back with its next run
-            } elseif (!$fallback && $now - $since < self::BUTTON_AFTER) {
-                $note = Lang::t('The proof was put in place a moment ago. Please wait a minute before you ask for a check.');
-            } elseif (($hidden = $this->hidden($dnsRows, $proofs, $waits, $now)) !== []) {
-                // the job comes back with its next run; the customer is told what is not visible yet
-                $note = $fallback ? '' : (count($hidden) === 1
-                    ? Lang::t('The DNS record for {name} cannot be seen yet. DNS changes can take a while to spread; we ask the certificate authority to check once it can be seen.', ['name' => $hidden[0]])
-                    : Lang::t('The DNS records for {names} cannot be seen yet. DNS changes can take a while to spread; we ask the certificate authority to check once they can be seen.', ['names' => implode(', ', $hidden)]));
-            } elseif ($now - $last < self::RECHECK_EVERY) {
-                $note = Lang::t('The certificate authority was asked to check {when}. After a check it does not look again for about an hour, so please try again later.', ['when' => self::ago($now - $last)]);
-            } else {
-                try {
-                    $this->client->recheckValidation(Token::parse($record->token), $open);
-                    $asked = true;
-                } catch (GatewayException $e) {
-                    if (self::alreadyProven($e)) {
-                        foreach ($open as $name) {
-                            $confirmed[$name] = $now;
-                        }
-                        $rows = array_map(static fn (array $r): array => in_array($r['name'], $open, true) ? ['state' => self::STATE_PROVEN, 'proven' => true] + $r : $r, $rows);
-                        $note = $fallback ? '' : Lang::t('The certificate authority has already accepted the proof. The certificate is issued once its other checks are done.');
-                    } else {
-                        $note = Lang::t('The certificate authority could not be asked to check right now. It also checks on its own from time to time.');
-                    }
-                }
-                $last = time();
-            }
+        $run->waits = array_intersect_key($run->waits, array_flip(array_map(static fn (DomainState $d): string => $d->name, $snapshot->domains)));
+        if ($run->changed()) {
+            $this->save($run);
         }
-
-        $waits = array_intersect_key($waits, array_flip(array_map(static fn (DomainState $d): string => $d->name, $snapshot->domains)));
-        if ($fresh || $last !== $record->recheckedAt || ($record->confirmed ?? []) !== $confirmed || ($record->proofs ?? []) !== $proofs || ($record->waits ?? []) !== $waits || ($record->mailed ?? []) !== $mailed) {
-            // only what this run changed is written, name by name, onto the record as it is now: the page may have
-            // changed it meanwhile (a customer's choice of proof), and that change must not be undone
-            $before = $record;
-            $this->store->update(static function (StoreData $data) use ($recordId, $before, $proofs, $last, $waits, $mailed, $confirmed): void {
-                $current = $data->get($recordId);
-                if ($current !== null) {
-                    $current->proofs      = self::merge($current->proofs, $before->proofs, $proofs);
-                    $current->waits       = self::merge($current->waits, $before->waits, $waits);
-                    $current->mailed      = self::merge($current->mailed, $before->mailed, $mailed);
-                    $current->confirmed   = self::merge($current->confirmed, $before->confirmed, $confirmed);
-                    $current->recheckedAt = max((int)$current->recheckedAt, (int)$last);
-                    $data->put($current);
-                }
-            });
-        }
-        $this->dropReplaced($proofs);
+        $this->dropReplaced($run->proofs);
 
         // what was asked for usually comes at once: read the order again and place it in this same run
-        if ($reread && !$this->rereading) {
+        if ($run->reread && !$this->rereading) {
             $this->rereading = true;
             try {
                 return $this->prove($recordId, Snapshot::fromGateway($this->client->details(Token::parse($record->token))), $ask, $fallback);
@@ -338,6 +209,205 @@ final class Prover
         }
 
         return ['names' => $rows, 'asked' => $asked, 'note' => $note];
+    }
+
+    /**
+     * The names each validation file proves: one file of Sectigo or DigiCert usually stands for the whole order.
+     *
+     * @return array<string,string[]>
+     */
+    private static function namesByFile(Snapshot $snapshot): array
+    {
+        $byFile  = [];
+        foreach ($snapshot->domains as $domain) {
+            if ($domain->isAutomatic() && $domain->fileName !== '' && !$domain->isValidated()) {
+                $byFile[$domain->fileName][] = $domain->name;
+            }
+        }
+
+        return $byFile;
+    }
+
+    /**
+     * A name asked as "DNS record" but shown as "file" is changed back, once; the order is then read again.
+     * False when there is nothing to change back or it was refused (the name then stays with the file).
+     */
+    private function backToDns(ProofRun $run, DomainState $domain): bool
+    {
+        if (($run->waits[$domain->name]['want'] ?? '') !== 'dns' || $domain->isValidated() || isset($run->confirmed[$domain->name])
+            || ($domain->method !== DomainState::METHOD_HTTP && $domain->method !== DomainState::METHOD_HTTPS)) {
+            return false;
+        }
+        $run->waits[$domain->name] = ['method' => 'dns', 'since' => $run->now];
+        try {
+            $this->client->changeValidation(Token::parse($run->before->token), $domain->name, DomainState::METHOD_DNS);
+        } catch (GatewayException $e) {
+            $run->waits[$domain->name] = ['method' => 'http', 'since' => $run->now];
+
+            return false;
+        }
+        $run->reread = true;
+
+        return true;
+    }
+
+    /**
+     * How one name is being proven, with its file or DNS record put in place where that can be done.
+     *
+     * @param string[] $sameFile the names the validation file of this one proves
+     * @return array<string,mixed>
+     */
+    private function row(ProofRun $run, DomainState $domain, array $sameFile): array
+    {
+        $row = ['name' => $domain->name, 'method' => $domain->method, 'state' => self::STATE_WAITING, 'note' => ''];
+        if ($domain->isValidated() || isset($run->confirmed[$domain->name])) {
+            $row['state'] = self::STATE_PROVEN;
+            $row['proven'] = true;
+        } elseif ($domain->method === DomainState::METHOD_EMAIL) {
+            $row['state'] = self::STATE_EMAIL;
+            $row['email'] = $domain->email;
+            if (isset($run->mailed[$domain->name]) && ($domain->email === '' || $domain->email === ($run->mailed[$domain->name]['to'] ?? ''))) {
+                $row['note'] = Lang::t(self::CHANGED_NOTE);
+            }
+        } elseif ($domain->method === DomainState::METHOD_DNS && $run->job && ($to = $this->toEmail($run->before, $domain, $run->waits, $run->mailed, $run->now)) !== '') {
+            $row['method'] = DomainState::METHOD_EMAIL;
+            $row['state']  = self::STATE_EMAIL;
+            $row['email']  = $to;
+            $row['note']   = Lang::t(self::CHANGED_NOTE);
+        } elseif ($domain->method === DomainState::METHOD_DNS) {
+            $proof      = $this->dnsProof($domain, $row);
+            $run->fresh = $this->remember($run->proofs, $domain->name, $proof) || $run->fresh;
+        } elseif ($domain->isAutomatic()) {
+            $proof      = $this->fileProof($domain, $row, $sameFile);
+            $new        = $this->remember($run->proofs, $domain->name, $proof);
+            $run->fresh = $new || $run->fresh;
+            if ($proof !== null && ($new || $run->ask)) {
+                $this->lookAt($domain, $row); // a new file, or the customer asks: is it visible from outside?
+            }
+        }
+
+        return $row;
+    }
+
+    /**
+     * Notes since when a name has been waiting for a file or a DNS proof. The background job asks once more for the
+     * details of a file or record the authority never handed out (DETAILS_AFTER).
+     *
+     * @param array<string,mixed> $row
+     */
+    private function noteWait(ProofRun $run, DomainState $domain, array $row): void
+    {
+        $name = $domain->name;
+        $way  = $row['method'] === DomainState::METHOD_DNS ? 'dns' : ($row['method'] === DomainState::METHOD_HTTP || $row['method'] === DomainState::METHOD_HTTPS ? 'http' : '');
+        if ($way === '' || $row['state'] === self::STATE_PROVEN || $row['state'] === self::STATE_EMAIL) {
+            unset($run->waits[$name]);
+
+            return;
+        }
+        if (($run->waits[$name]['method'] ?? '') !== $way) {
+            $run->waits[$name] = ['method' => $way, 'since' => $run->now];
+        }
+        if ($run->job && $row['state'] === self::STATE_WAITING
+            && ($way === 'http' ? $domain->fileName === '' || $domain->value === '' : $domain->value === '')
+            && !isset($run->waits[$name]['asked'])
+            && $run->now - (int)($run->waits[$name]['since'] ?? $run->now) >= self::DETAILS_AFTER) {
+            $run->waits[$name]['asked'] = $run->now; // once per name and way, refused or not
+            try {
+                $this->client->changeValidation(Token::parse($run->before->token), $name, $domain->method);
+                $run->reread = true;
+            } catch (GatewayException $e) {
+                // the customer can still choose another way on the page
+            }
+        }
+    }
+
+    /**
+     * Asks the authority to look. Nothing is asked right after a proof was put in place: the customer asks with
+     * the button (not within BUTTON_AFTER), and the background job asks once the newest proof has been there
+     * for FIRST_RECHECK_AFTER. A check that is asked for and finds nothing is held against the order: for about
+     * an hour the authority does not look again, whatever is asked (seen with Sectigo on 2026-12-14, where a
+     * check asked a second before the DNS service gave the record out cost the customer that hour).
+     *
+     * @param array<int,array<string,mixed>> $rows
+     * @return array{0:array<int,array<string,mixed>>,1:bool,2:string} the rows, whether it was asked, and the note for the customer
+     */
+    private function askForCheck(ProofRun $run, array $rows): array
+    {
+        $open    = [];
+        $dnsRows = [];
+        foreach ($rows as $row) {
+            if ($row['state'] === self::STATE_PLACED || $row['state'] === self::STATE_MANUAL) {
+                $open[] = $row['name'];
+                if (isset($row['dns'])) {
+                    $dnsRows[$row['name']] = $row;
+                }
+            }
+        }
+        if ($open === [] || !$run->ask) {
+            return [$rows, false, ''];
+        }
+        $since = 0;
+        foreach ($open as $name) {
+            $since = max($since, (int)($run->proofs[$name]['placed_at'] ?? 0), (int)($run->waits[$name]['since'] ?? 0));
+        }
+        if ($run->job && $run->now - $since < self::FIRST_RECHECK_AFTER) {
+            return [$rows, false, '']; // the job comes back with its next run
+        }
+        if (!$run->job && $run->now - $since < self::BUTTON_AFTER) {
+            return [$rows, false, Lang::t('The proof was put in place a moment ago. Please wait a minute before you ask for a check.')];
+        }
+        $hidden = $this->hidden($dnsRows, $run->proofs, $run->waits, $run->now);
+        if ($hidden !== []) {
+            // the job comes back with its next run; the customer is told what is not visible yet
+            return [$rows, false, $run->job ? '' : self::hiddenNote($hidden)];
+        }
+        if ($run->now - $run->recheckedAt < self::RECHECK_EVERY) {
+            return [$rows, false, Lang::t('The certificate authority was asked to check {when}. After a check it does not look again for about an hour, so please try again later.', ['when' => self::ago($run->now - $run->recheckedAt)])];
+        }
+        try {
+            $this->client->recheckValidation(Token::parse($run->before->token), $open);
+        } catch (GatewayException $e) {
+            $run->recheckedAt = time();
+            if (!self::alreadyProven($e)) {
+                return [$rows, false, Lang::t('The certificate authority could not be asked to check right now. It also checks on its own from time to time.')];
+            }
+            foreach ($open as $name) {
+                $run->confirmed[$name] = $run->now;
+            }
+            $rows = array_map(static fn (array $r): array => in_array($r['name'], $open, true) ? ['state' => self::STATE_PROVEN, 'proven' => true] + $r : $r, $rows);
+
+            return [$rows, false, $run->job ? '' : Lang::t('The certificate authority has already accepted the proof. The certificate is issued once its other checks are done.')];
+        }
+        $run->recheckedAt = time();
+
+        return [$rows, true, ''];
+    }
+
+    /** @param string[] $names whose DNS record cannot be seen yet */
+    private static function hiddenNote(array $names): string
+    {
+        return count($names) === 1
+            ? Lang::t('The DNS record for {name} cannot be seen yet. DNS changes can take a while to spread; we ask the certificate authority to check once it can be seen.', ['name' => $names[0]])
+            : Lang::t('The DNS records for {names} cannot be seen yet. DNS changes can take a while to spread; we ask the certificate authority to check once they can be seen.', ['names' => implode(', ', $names)]);
+    }
+
+    /**
+     * Only what this run changed is written, name by name, onto the record as it is now: the page may have changed
+     * it meanwhile (a customer's choice of proof), and that change must not be undone.
+     */
+    private function save(ProofRun $run): void
+    {
+        $this->store->update(static function (StoreData $data) use ($run): void {
+            $current = $data->get($run->before->id);
+            if ($current !== null) {
+                $current->proofs      = self::merge($current->proofs, $run->before->proofs, $run->proofs);
+                $current->waits       = self::merge($current->waits, $run->before->waits, $run->waits);
+                $current->mailed      = self::merge($current->mailed, $run->before->mailed, $run->mailed);
+                $current->confirmed   = self::merge($current->confirmed, $run->before->confirmed, $run->confirmed);
+                $current->recheckedAt = max((int)$current->recheckedAt, $run->recheckedAt);
+                $data->put($current);
+            }
+        });
     }
 
     /**

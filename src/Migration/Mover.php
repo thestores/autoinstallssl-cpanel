@@ -77,7 +77,7 @@ final class Mover
         $list = [];
         foreach ($this->old->rows() as $order => $row) {
             $state  = $this->state($row);
-            $list[] = ['order' => (string)$order, 'domain' => self::domain($row), 'state' => $state, 'text' => self::text($state)];
+            $list[] = self::result((string)$order, self::domain($row), $state);
         }
 
         return $list;
@@ -95,7 +95,7 @@ final class Mover
         foreach ($this->old->rows() as $order => $row) {
             $token  = $given[(string)$order] ?? null;
             $state  = $this->state($row, $token !== null);
-            $list[] = $state === self::MOVABLE ? $this->move((string)$order, $token) : ['order' => (string)$order, 'domain' => self::domain($row), 'state' => $state, 'text' => self::text($state)];
+            $list[] = $state === self::MOVABLE ? $this->move((string)$order, $token) : self::result((string)$order, self::domain($row), $state);
         }
 
         return $list;
@@ -108,112 +108,150 @@ final class Mover
      */
     public function move(string $order, ?Token $given = null): array
     {
-        $row    = $this->old->rows()[$order] ?? null;
-        $domain = is_array($row) ? self::domain($row) : '';
+        $row = $this->old->rows()[$order] ?? null;
         if (!is_array($row)) {
-            return ['order' => $order, 'domain' => '', 'state' => self::FAILED, 'text' => 'The earlier version has no such order.'];
+            return self::result($order, '', self::FAILED, 'The earlier version has no such order.');
         }
-        $state = $this->state($row, $given !== null);
+        $domain = self::domain($row);
+        $state  = $this->state($row, $given !== null);
         if ($state !== self::MOVABLE) {
-            return ['order' => $order, 'domain' => $domain, 'state' => $state, 'text' => self::text($state)];
+            return self::result($order, $domain, $state);
         }
         $token = $given ?? self::token($row); // root's token wins: it is read when the saved one is missing or refused
         if ($token === null) {
-            return ['order' => $order, 'domain' => $domain, 'state' => self::NO_TOKEN, 'text' => self::text(self::NO_TOKEN)];
+            return self::result($order, $domain, self::NO_TOKEN);
         }
 
         try {
             $redeemed = $this->redeemer->redeem($token->value());
-        } catch (RedeemException $e) {
-            return ['order' => $order, 'domain' => $domain, 'state' => self::ENDED, 'text' => self::text(self::ENDED)];
-        } catch (InvalidTokenException $e) {
-            return ['order' => $order, 'domain' => $domain, 'state' => self::NO_TOKEN, 'text' => self::text(self::NO_TOKEN)];
-        } catch (GatewayException $e) {
-            if ($e->kind === GatewayException::KIND_TOKEN) {
-                // refused: as good as no token
-                return ['order' => $order, 'domain' => $domain, 'state' => self::NO_TOKEN, 'text' => 'The token the earlier version saved is not accepted by the certificate service. The customer adds the order\'s current token on the AutoInstall SSL page.'];
-            }
-
-            return ['order' => $order, 'domain' => $domain, 'state' => self::FAILED, 'text' => 'The certificate service did not accept the saved token: ' . $e->getMessage()];
+        } catch (RedeemException | InvalidTokenException | GatewayException $e) {
+            return self::notRedeemed($order, $domain, $e);
         }
         $record = $redeemed['record'];
-        $added  = $redeemed['added'];
+        $issued = $redeemed['snapshot']->stage === Snapshot::STAGE_ISSUED;
         $strict = $given !== null; // a token read by order number: nothing new is installed with it
-        if ($strict && ($redeemed['snapshot']->stage !== Snapshot::STAGE_ISSUED || ($redeemed['snapshot']->orderRef !== '' && $redeemed['snapshot']->orderRef !== $order))) {
-            if ($added) {
-                $this->store->update(static fn (StoreData $data) => $data->remove($record->id));
-            }
-
-            return ['order' => $order, 'domain' => $domain, 'state' => self::NOT_USED, 'text' => self::text(self::NOT_USED)];
-        }
         // 3.x had asked a new certificate for this order and not installed it yet: its new key belongs to that one
         $waiting = (int)($row['status'] ?? 0) === 1 && (int)($row['is_active'] ?? 0) === 0 && (string)($row['pending_key_id'] ?? '') !== '';
-        $oldKey  = !$waiting && (string)($row['key_id'] ?? '') !== '' ? (string)$row['key_id'] : (string)($row['pending_key_id'] ?? '');
-        if ($added && $record->keyId === '' && preg_match('/^[A-Za-z0-9_.-]{1,200}$/', $oldKey) === 1) {
-            // the key 3.x made is tried first: an account with many keys may have it beyond the ones a search looks at
-            $record = $this->store->update(static function (StoreData $data) use ($record, $oldKey) {
-                $now        = $data->get($record->id) ?? $record;
+
+        $refused = null;
+        if ($strict && (!$issued || ($redeemed['snapshot']->orderRef !== '' && $redeemed['snapshot']->orderRef !== $order))) {
+            $refused = self::result($order, $domain, self::NOT_USED);
+        } else {
+            if ($redeemed['added'] && $record->keyId === '') {
+                $this->useOldKey($record->id, !$waiting && (string)($row['key_id'] ?? '') !== '' ? (string)$row['key_id'] : (string)($row['pending_key_id'] ?? ''));
+            }
+            if ($issued) {
+                $refused = $this->takeOver($order, $domain, $record->id, $token, $strict, $waiting);
+            }
+        }
+        if ($refused !== null) {
+            if ($redeemed['added']) {
+                $this->store->update(static fn (StoreData $data) => $data->remove($record->id)); // nothing is kept of a move that did not work out
+            }
+
+            return $refused;
+        }
+        $this->ownKey($record->id, $row, $issued);
+
+        if (!$this->markMoved($order)) {
+            // 3.x would go on with the order as its own (and the next run would count it again): said, tried again
+            return self::result($order, $domain, self::FAILED, 'Taken over, but the earlier version\'s order list could not be changed, so it still counts the order as its own. The next run tries again.') + ['record' => $record->id];
+        }
+
+        return self::result($order, $domain, self::MOVED, 'Moved.') + ['record' => $record->id];
+    }
+
+    /** @return array{order:string,domain:string,state:string,text:string} */
+    private static function result(string $order, string $domain, string $state, ?string $text = null): array
+    {
+        return ['order' => $order, 'domain' => $domain, 'state' => $state, 'text' => $text ?? self::text($state)];
+    }
+
+    /** @return array{order:string,domain:string,state:string,text:string} */
+    private static function notRedeemed(string $order, string $domain, RedeemException | InvalidTokenException | GatewayException $e): array
+    {
+        if ($e instanceof RedeemException) {
+            return self::result($order, $domain, self::ENDED);
+        }
+        if ($e instanceof InvalidTokenException) {
+            return self::result($order, $domain, self::NO_TOKEN);
+        }
+        if ($e->kind === GatewayException::KIND_TOKEN) {
+            // refused: as good as no token
+            return self::result($order, $domain, self::NO_TOKEN, 'The token the earlier version saved is not accepted by the certificate service. The customer adds the order\'s current token on the AutoInstall SSL page.');
+        }
+
+        return self::result($order, $domain, self::FAILED, 'The certificate service did not accept the saved token: ' . $e->getMessage());
+    }
+
+    /** The key 3.x made is tried first: an account with many keys may have it beyond the ones a search looks at. */
+    private function useOldKey(string $recordId, string $oldKey): void
+    {
+        if (preg_match('/^[A-Za-z0-9_.-]{1,200}$/', $oldKey) !== 1) {
+            return;
+        }
+        $this->store->update(static function (StoreData $data) use ($recordId, $oldKey): void {
+            $now = $data->get($recordId);
+            if ($now !== null) {
                 $now->keyId = $oldKey;
                 $data->put($now);
-
-                return $now;
-            });
-        }
-        $undo   = function () use ($record, $added): void {
-            if ($added) {
-                $this->store->update(static fn (StoreData $data) => $data->remove($record->id));
             }
-        };
+        });
+    }
 
-        if ($redeemed['snapshot']->stage === Snapshot::STAGE_ISSUED) {
-            try {
-                $pems   = $this->orderCertificates($token);
-                $theirs = array_values(array_filter(array_map(static fn (string $pem): string => CertBundle::fingerprintOf($pem), $pems)));
-                if ($theirs === []) {
-                    $undo();
-
-                    return ['order' => $order, 'domain' => $domain, 'state' => self::FAILED, 'text' => 'The certificate of this order could not be read from the certificate service. Please try again later.'];
-                }
-                $served = $this->sites->fingerprint($domain);
-                if ($strict && !in_array($served, $theirs, true)) {
-                    $undo();
-
-                    return ['order' => $order, 'domain' => $domain, 'state' => self::NOT_USED, 'text' => self::text(self::NOT_USED)];
-                }
-                if (!$waiting && $served !== '' && !in_array($served, $theirs, true) && $this->servesValidOther($domain)) {
-                    $undo();
-
-                    return ['order' => $order, 'domain' => $domain, 'state' => self::NOT_USED, 'text' => self::text(self::NOT_USED)];
-                }
-                $this->findOldKey($record->id, $pems);
-                $installed = $this->installer->install($record->id);
-                if (array_filter($installed['sites'], static fn (string $why): bool => $why === '') === []) {
-                    $undo();
-
-                    return ['order' => $order, 'domain' => $domain, 'state' => self::NOT_USED, 'text' => self::text(self::NOT_USED)];
-                }
-            } catch (InstallException | PanelException | GatewayException $e) {
-                $undo();
-
-                return ['order' => $order, 'domain' => $domain, 'state' => self::FAILED, 'text' => 'The certificate could not be taken over: ' . $e->getMessage()];
+    /**
+     * Installs an issued order's certificate from its files, unless the website uses another one now.
+     *
+     * @return array{order:string,domain:string,state:string,text:string}|null null when it is in place, otherwise why the order is not moved
+     */
+    private function takeOver(string $order, string $domain, string $recordId, Token $token, bool $strict, bool $waiting): ?array
+    {
+        try {
+            $pems   = $this->orderCertificates($token);
+            $theirs = array_values(array_filter(array_map(static fn (string $pem): string => CertBundle::fingerprintOf($pem), $pems)));
+            if ($theirs === []) {
+                return self::result($order, $domain, self::FAILED, 'The certificate of this order could not be read from the certificate service. Please try again later.');
             }
+            $served       = $this->sites->fingerprint($domain);
+            $theirsServed = in_array($served, $theirs, true);
+            if (($strict && !$theirsServed) || (!$waiting && $served !== '' && !$theirsServed && $this->servesValidOther($domain))) {
+                return self::result($order, $domain, self::NOT_USED);
+            }
+            $this->findOldKey($recordId, $pems);
+            $installed = $this->installer->install($recordId);
+            if (array_filter($installed['sites'], static fn (string $why): bool => $why === '') === []) {
+                return self::result($order, $domain, self::NOT_USED);
+            }
+        } catch (InstallException | PanelException | GatewayException $e) {
+            return self::result($order, $domain, self::FAILED, 'The certificate could not be taken over: ' . $e->getMessage());
         }
 
-        // the key 3.x made for this order is this plugin's own from here on: once a later certificate replaces it,
-        // the regular cleanup removes it, as 3.x would have (a key some other certificate in cPanel still uses is
-        // kept by the cleanup all the same). 3.x drops the key's ID from its row once the certificate is installed:
-        // for an issued order it is the key the certificate was just found to belong to.
-        $issued = $redeemed['snapshot']->stage === Snapshot::STAGE_ISSUED;
+        return null;
+    }
+
+    /**
+     * The key 3.x made for this order is this plugin's own from here on: once a later certificate replaces it,
+     * the regular cleanup removes it, as 3.x would have (a key some other certificate in cPanel still uses is
+     * kept by the cleanup all the same). 3.x drops the key's ID from its row once the certificate is installed:
+     * for an issued order it is the key the certificate was just found to belong to.
+     *
+     * @param array<string,mixed> $row
+     */
+    private function ownKey(string $recordId, array $row, bool $issued): void
+    {
         $keyIds = array_filter([(string)($row['key_id'] ?? ''), (string)($row['pending_key_id'] ?? '')]);
-        $this->store->update(static function (StoreData $data) use ($record, $keyIds, $issued): void {
-            $now = $data->get($record->id);
+        $this->store->update(static function (StoreData $data) use ($recordId, $keyIds, $issued): void {
+            $now = $data->get($recordId);
             if ($now !== null && $now->keyId !== '' && ($issued ? ($now->installed['key_id'] ?? '') === $now->keyId : in_array($now->keyId, $keyIds, true))) {
                 $now->ownsKey($now->keyId);
                 $data->put($now);
             }
         });
+    }
 
-        $marked = $this->old->change($order, static function (array $row): array {
+    private function markMoved(string $order): bool
+    {
+        return $this->old->change($order, static function (array $row): array {
             $row['is_active']             = 0;
             $row['status']                = 2;
             $row['reissue_error_message'] = self::MARK . ' on ' . gmdate('Y-m-d');
@@ -222,12 +260,6 @@ final class Mover
 
             return $row;
         });
-        if (!$marked) {
-            // 3.x would go on with the order as its own (and the next run would count it again): said, tried again
-            return ['order' => $order, 'domain' => $domain, 'state' => self::FAILED, 'text' => 'Taken over, but the earlier version\'s order list could not be changed, so it still counts the order as its own. The next run tries again.', 'record' => $record->id];
-        }
-
-        return ['order' => $order, 'domain' => $domain, 'state' => self::MOVED, 'text' => 'Moved.', 'record' => $record->id];
     }
 
     /** @param array<string,mixed> $row */

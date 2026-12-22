@@ -128,75 +128,92 @@ final class Alerts
      */
     public static function due(Record $record, StoreData $data, int $now, bool $moved = false): array
     {
-        $name = (string)($record->names[0] ?? '');
         $told = is_array($record->alerts) ? $record->alerts : [];
-        $out  = [];
-        $add  = static function (string $key, string $subject, array $lines) use (&$out, $told): void {
-            if (!isset($told[$key])) {
-                $out[$key] = ['subject' => $subject, 'lines' => $lines];
-            }
-        };
-
         if ($moved) {
-            $add('moved:' . substr(hash('sha256', $data->serverId), 0, 12), Lang::t('Your certificates are waiting for you after the move'), [
-                Lang::t('This hosting account was moved from another server. Your certificates came along, but nothing is checked, replaced or installed for them until you confirm that this server should look after them.'),
-                Lang::t('Open the certificates page and press "Manage them on this server". If the old server still runs this account, leave it to the old one.'),
-            ]);
-
-            return $out;
+            $out = self::movedHere($data);
+        } elseif (Renewal::retired($record) || (string)($record->names[0] ?? '') === '') {
+            return [];
+        } else {
+            $out = self::orderCancelled($record, $now)
+                + self::orderEnding($record, $data, $now)
+                + self::needsOwner($record, $now)
+                + self::validationSlow($record, $now)
+                + self::certificateExpiring($record, $now);
         }
-        if (Renewal::retired($record) || $name === '') {
+
+        return array_filter($out, static fn (string $key): bool => !isset($told[$key]), ARRAY_FILTER_USE_KEY);
+    }
+
+    /** @return array<string,array{subject:string,lines:string[]}> */
+    private static function movedHere(StoreData $data): array
+    {
+        return self::message('moved:' . substr(hash('sha256', $data->serverId), 0, 12), Lang::t('Your certificates are waiting for you after the move'), [
+            Lang::t('This hosting account was moved from another server. Your certificates came along, but nothing is checked, replaced or installed for them until you confirm that this server should look after them.'),
+            Lang::t('Open the certificates page and press "Manage them on this server". If the old server still runs this account, leave it to the old one.'),
+        ]);
+    }
+
+    /** @return array<string,array{subject:string,lines:string[]}> the order was cancelled before its time */
+    private static function orderCancelled(Record $record, int $now): array
+    {
+        if ($record->stage !== Snapshot::STAGE_ENDED || ($record->orderEndsAt > 0 && $now >= $record->orderEndsAt - Renewal::SLACK)) {
             return [];
         }
+        $name = (string)$record->names[0];
+
+        return self::message('cancelled', Lang::t('The certificate order for {name} was cancelled', ['name' => $name]), [
+            $record->installed !== null
+                ? Lang::t('The order behind the certificate of {name} was cancelled or revoked. The certificate can no longer be replaced and may stop working; visitors then see a security warning.', ['name' => $name])
+                // cancelled while the certificate was still on its way: the owner would otherwise wait for nothing
+                : Lang::t('The order for the certificate of {name} was cancelled before the certificate was installed, so no certificate will come from it. Nothing was changed on your website.', ['name' => $name]),
+            Lang::t('Please contact your hosting provider, or add a new token on the certificates page.'),
+        ]);
+    }
+
+    /** @return array<string,array{subject:string,lines:string[]}> the order itself is ending: only the owner can renew it */
+    private static function orderEnding(Record $record, StoreData $data, int $now): array
+    {
+        $level = $record->installed !== null && Renewal::successor($data, $record) === null ? Renewal::level($record, $now) : '';
+        if ($level === '') {
+            return [];
+        }
+        $name    = (string)$record->names[0];
+        $expires = (int)($record->installed['not_after'] ?? 0);
+        $ends    = View::date($record->orderEndsAt);
+        $days    = max(0, (int)Renewal::daysLeft($record, $now));
+
+        return self::message('ends:' . $level . ':' . $record->orderEndsAt,
+            match (true) {
+                $level === Renewal::LEVEL_ENDED => Lang::t('The certificate order for {name} has ended', ['name' => $name]),
+                $days === 0                     => Lang::t('Renew the certificate for {name}: the order ends today', ['name' => $name]),
+                $days === 1                     => Lang::t('Renew the certificate for {name}: the order ends in 1 day', ['name' => $name]),
+                default                         => Lang::t('Renew the certificate for {name}: the order ends in {n} days', ['name' => $name, 'n' => $days]),
+            },
+            [
+                match (true) {
+                    $level === Renewal::LEVEL_ENDED && $expires > 0 => Lang::t('The order behind the certificate of {name} ended on {date}. The certificate can no longer be replaced and expires on {expires}. After that visitors see a security warning.', ['name' => $name, 'date' => $ends, 'expires' => View::date($expires)]),
+                    $level === Renewal::LEVEL_ENDED                 => Lang::t('The order behind the certificate of {name} ended on {date}. The certificate can no longer be replaced. After that visitors see a security warning.', ['name' => $name, 'date' => $ends]),
+                    $expires > 0                                    => Lang::t('The order behind the certificate of {name} ends on {date}. Until then the certificate is replaced for you. After that day it cannot be replaced any more, and visitors see a security warning once it expires ({expires}).', ['name' => $name, 'date' => $ends, 'expires' => View::date($expires)]),
+                    default                                         => Lang::t('The order behind the certificate of {name} ends on {date}. Until then the certificate is replaced for you. After that day it cannot be replaced any more, and visitors see a security warning once it expires.', ['name' => $name, 'date' => $ends]),
+                },
+                Lang::t('Renew the order with your hosting provider. You receive a new token: add it on the page of this certificate ("I have a new token") and the new certificate is set up with the same settings.'),
+                '{renewal}',
+            ]);
+    }
+
+    /** @return array<string,array{subject:string,lines:string[]}> one of: a decision, a problem that stays, validation that got stuck */
+    private static function needsOwner(Record $record, int $now): array
+    {
+        $name      = (string)$record->names[0];
         $installed = $record->installed !== null;
         $expires   = (int)($record->installed['not_after'] ?? 0);
-
-        if ($record->stage === Snapshot::STAGE_ENDED) {
-            if ($installed && !($record->orderEndsAt > 0 && $now >= $record->orderEndsAt - Renewal::SLACK)) {
-                $add('cancelled', Lang::t('The certificate order for {name} was cancelled', ['name' => $name]), [
-                    Lang::t('The order behind the certificate of {name} was cancelled or revoked. The certificate can no longer be replaced and may stop working; visitors then see a security warning.', ['name' => $name]),
-                    Lang::t('Please contact your hosting provider, or add a new token on the certificates page.'),
-                ]);
-            } elseif (!$installed && !($record->orderEndsAt > 0 && $now >= $record->orderEndsAt - Renewal::SLACK)) {
-                // cancelled while the certificate was still on its way: the owner would otherwise wait for nothing
-                $add('cancelled', Lang::t('The certificate order for {name} was cancelled', ['name' => $name]), [
-                    Lang::t('The order for the certificate of {name} was cancelled before the certificate was installed, so no certificate will come from it. Nothing was changed on your website.', ['name' => $name]),
-                    Lang::t('Please contact your hosting provider, or add a new token on the certificates page.'),
-                ]);
-            }
-        }
-
-        // the order itself is ending: only the owner can renew it
-        $level = $installed && Renewal::successor($data, $record) === null ? Renewal::level($record, $now) : '';
-        if ($level !== '') {
-            $ends = View::date($record->orderEndsAt);
-            $days = max(0, (int)Renewal::daysLeft($record, $now));
-            $add('ends:' . $level . ':' . $record->orderEndsAt,
-                match (true) {
-                    $level === Renewal::LEVEL_ENDED => Lang::t('The certificate order for {name} has ended', ['name' => $name]),
-                    $days === 0                     => Lang::t('Renew the certificate for {name}: the order ends today', ['name' => $name]),
-                    $days === 1                     => Lang::t('Renew the certificate for {name}: the order ends in 1 day', ['name' => $name]),
-                    default                         => Lang::t('Renew the certificate for {name}: the order ends in {n} days', ['name' => $name, 'n' => $days]),
-                },
-                [
-                    match (true) {
-                        $level === Renewal::LEVEL_ENDED && $expires > 0 => Lang::t('The order behind the certificate of {name} ended on {date}. The certificate can no longer be replaced and expires on {expires}. After that visitors see a security warning.', ['name' => $name, 'date' => $ends, 'expires' => View::date($expires)]),
-                        $level === Renewal::LEVEL_ENDED                 => Lang::t('The order behind the certificate of {name} ended on {date}. The certificate can no longer be replaced. After that visitors see a security warning.', ['name' => $name, 'date' => $ends]),
-                        $expires > 0                                    => Lang::t('The order behind the certificate of {name} ends on {date}. Until then the certificate is replaced for you. After that day it cannot be replaced any more, and visitors see a security warning once it expires ({expires}).', ['name' => $name, 'date' => $ends, 'expires' => View::date($expires)]),
-                        default                                         => Lang::t('The order behind the certificate of {name} ends on {date}. Until then the certificate is replaced for you. After that day it cannot be replaced any more, and visitors see a security warning once it expires.', ['name' => $name, 'date' => $ends]),
-                    },
-                    Lang::t('Renew the order with your hosting provider. You receive a new token: add it on the page of this certificate ("I have a new token") and the new certificate is set up with the same settings.'),
-                    '{renewal}',
-                ]);
-        }
-
         if ($record->foreign !== null && $record->manage !== 'elsewhere' && $record->stage === Snapshot::STAGE_ISSUED) {
-            $add('decision:' . (int)($record->foreign['seen_at'] ?? 0), Lang::t('The certificate for {name} needs your decision', ['name' => $name]), [
+            return self::message('decision:' . (int)($record->foreign['seen_at'] ?? 0), Lang::t('The certificate for {name} needs your decision', ['name' => $name]), [
                 Lang::t('A newer certificate was issued for {name} somewhere else, with a private key this server does not have (for example in your provider\'s client area or on another server). Nothing was changed on your website.', ['name' => $name]),
                 Lang::t('Open the page of this certificate and choose: take it over on this server, upload the private key, or leave it to the other system.'),
             ]);
         } elseif ($record->lastError !== '' && $record->problemSince > 0 && $now - $record->problemSince >= self::PROBLEM_AFTER) {
-            $add('problem:' . $record->problemSince, Lang::t('The certificate for {name} needs attention', ['name' => $name]), [
+            return self::message('problem:' . $record->problemSince, Lang::t('The certificate for {name} needs attention', ['name' => $name]), [
                 Lang::t('We could not finish the work on the certificate of {name}, and trying again has not helped so far:', ['name' => $name]),
                 $record->lastError,
                 $installed && $expires > $now
@@ -204,47 +221,76 @@ final class Alerts
                     : Lang::t('We keep trying; open the page of this certificate to see the details.'),
             ]);
         } elseif ($record->stage === Snapshot::STAGE_PENDING && $record->pendingSince > 0 && $now - $record->pendingSince >= self::STUCK_AFTER) {
-            $add('stuck:' . $record->pendingSince, Lang::t('The certificate for {name} is still waiting for validation', ['name' => $name]), [
+            return self::message('stuck:' . $record->pendingSince, Lang::t('The certificate for {name} is still waiting for validation', ['name' => $name]), [
                 Lang::t('The certificate authority has not yet confirmed that {name} is yours. This usually takes minutes; it has now been more than a day, so something probably has to be done by hand: a DNS record to add, a file that cannot be reached from outside, or an approval e-mail to answer.', ['name' => $name]),
                 Lang::t('Open the page of this certificate: it shows for each name what is missing.'),
                 $installed && $expires > $now ? Lang::t('Your website keeps using its current certificate (valid until {date}).', ['date' => View::date($expires)]) : '',
             ]);
         }
 
-        if ($record->stage === Snapshot::STAGE_PENDING && $record->foreign === null) {
-            $mailed = array_filter(is_array($record->mailed) ? $record->mailed : [], 'is_array');
-            if ($mailed !== []) {
-                $to = array_values(array_unique(array_map(static fn (array $m): string => (string)($m['to'] ?? ''), $mailed)));
-                $add('tomail:' . min(array_map(static fn (array $m): int => (int)($m['at'] ?? 0), $mailed)), Lang::t('The certificate for {name} now waits for an approval e-mail', ['name' => $name]), [
-                    count($mailed) === 1
-                        ? Lang::t('The DNS record that proves {names} is yours has not been confirmed by the certificate authority in time. To get the certificate issued, the way was changed to an approval e-mail.', ['names' => (string)array_key_first($mailed)])
-                        : Lang::t('The DNS records that prove {names} are yours have not been confirmed by the certificate authority in time. To get the certificate issued, the way was changed to an approval e-mail.', ['names' => implode(', ', array_keys($mailed))]),
-                    Lang::t('The e-mail went to {address}. Open it and click the link in it.', ['address' => implode(', ', $to)]),
-                    Lang::t('No such mailbox, or you prefer the DNS record? Open the page of this certificate and choose "Use another way to prove this name": another address, a file or the DNS record again.'),
-                ]);
-            }
-            $slow = array_filter(is_array($record->waits) ? $record->waits : [], static fn (mixed $w): bool => is_array($w) && ($w['method'] ?? '') === 'http' && $now - (int)($w['since'] ?? $now) >= self::FILE_SLOW_AFTER);
-            if ($slow !== [] && $now - $record->pendingSince < self::STUCK_AFTER) {
-                $add('slow:' . min(array_map(static fn (array $w): int => (int)($w['since'] ?? 0), $slow)), Lang::t('The certificate for {name} is waiting longer than usual', ['name' => $name]), [
-                    Lang::t('The validation file for {names} has not been accepted by the certificate authority yet. This usually takes minutes. The domain may point to another server, or a redirect, a proxy or a firewall keeps the file from being read.', ['names' => implode(', ', array_keys($slow))]),
-                    Lang::t('You can prove the name another way: open the page of this certificate and choose "Use another way to prove this name", then a DNS record or an approval e-mail.'),
-                ]);
-            }
-        }
+        return [];
+    }
 
-        // about to expire with nothing on the way; the last certificate of an order is covered by the renewal mails
-        if ($installed && $record->stage !== Snapshot::STAGE_ENDED && !Renewal::lastCertificate($record) && $expires > 0 && $expires - $now <= self::EXPIRY_DAYS * 86400) {
-            $gone = $expires <= $now;
-            $add(($gone ? 'expired:' : 'expires:') . $expires, $gone ? Lang::t('The certificate for {name} has expired', ['name' => $name]) : Lang::t('The certificate for {name} expires on {date}', ['name' => $name, 'date' => View::date($expires)]), [
-                $gone
-                    ? Lang::t('The certificate of {name} expired on {date} and no new one could be installed. Visitors now see a security warning.', ['name' => $name, 'date' => View::date($expires)])
-                    : Lang::t('The certificate of {name} expires on {date} and its replacement is not installed yet.', ['name' => $name, 'date' => View::date($expires)]),
-                $record->lastError !== '' ? Lang::t('What stands in the way: {reason}', ['reason' => $record->lastError]) : ($record->manage === 'elsewhere' ? Lang::t('Another system replaces this certificate; a new version is installed here once its private key is in {panel}.', ['panel' => \SslPlugin\Panel\PanelName::get()]) : ''),
-                Lang::t('Please open the page of this certificate.'),
+    /** @return array<string,array{subject:string,lines:string[]}> the way was changed to an e-mail, or a file is not accepted */
+    private static function validationSlow(Record $record, int $now): array
+    {
+        if ($record->stage !== Snapshot::STAGE_PENDING || $record->foreign !== null) {
+            return [];
+        }
+        $name = (string)$record->names[0];
+        $out  = [];
+        $mailed = array_filter(is_array($record->mailed) ? $record->mailed : [], 'is_array');
+        if ($mailed !== []) {
+            $to = array_values(array_unique(array_map(static fn (array $m): string => (string)($m['to'] ?? ''), $mailed)));
+            $out += self::message('tomail:' . min(array_map(static fn (array $m): int => (int)($m['at'] ?? 0), $mailed)), Lang::t('The certificate for {name} now waits for an approval e-mail', ['name' => $name]), [
+                count($mailed) === 1
+                    ? Lang::t('The DNS record that proves {names} is yours has not been confirmed by the certificate authority in time. To get the certificate issued, the way was changed to an approval e-mail.', ['names' => (string)array_key_first($mailed)])
+                    : Lang::t('The DNS records that prove {names} are yours have not been confirmed by the certificate authority in time. To get the certificate issued, the way was changed to an approval e-mail.', ['names' => implode(', ', array_keys($mailed))]),
+                Lang::t('The e-mail went to {address}. Open it and click the link in it.', ['address' => implode(', ', $to)]),
+                Lang::t('No such mailbox, or you prefer the DNS record? Open the page of this certificate and choose "Use another way to prove this name": another address, a file or the DNS record again.'),
+            ]);
+        }
+        $slow = array_filter(is_array($record->waits) ? $record->waits : [], static fn (mixed $w): bool => is_array($w) && ($w['method'] ?? '') === 'http' && $now - (int)($w['since'] ?? $now) >= self::FILE_SLOW_AFTER);
+        if ($slow !== [] && $now - $record->pendingSince < self::STUCK_AFTER) {
+            $out += self::message('slow:' . min(array_map(static fn (array $w): int => (int)($w['since'] ?? 0), $slow)), Lang::t('The certificate for {name} is waiting longer than usual', ['name' => $name]), [
+                Lang::t('The validation file for {names} has not been accepted by the certificate authority yet. This usually takes minutes. The domain may point to another server, or a redirect, a proxy or a firewall keeps the file from being read.', ['names' => implode(', ', array_keys($slow))]),
+                Lang::t('You can prove the name another way: open the page of this certificate and choose "Use another way to prove this name", then a DNS record or an approval e-mail.'),
             ]);
         }
 
         return $out;
+    }
+
+    /**
+     * About to expire with nothing on the way; the last certificate of an order is covered by the renewal mails.
+     *
+     * @return array<string,array{subject:string,lines:string[]}>
+     */
+    private static function certificateExpiring(Record $record, int $now): array
+    {
+        $expires = (int)($record->installed['not_after'] ?? 0);
+        if ($record->installed === null || $record->stage === Snapshot::STAGE_ENDED || Renewal::lastCertificate($record) || $expires <= 0 || $expires - $now > self::EXPIRY_DAYS * 86400) {
+            return [];
+        }
+        $name = (string)$record->names[0];
+        $gone = $expires <= $now;
+
+        return self::message(($gone ? 'expired:' : 'expires:') . $expires, $gone ? Lang::t('The certificate for {name} has expired', ['name' => $name]) : Lang::t('The certificate for {name} expires on {date}', ['name' => $name, 'date' => View::date($expires)]), [
+            $gone
+                ? Lang::t('The certificate of {name} expired on {date} and no new one could be installed. Visitors now see a security warning.', ['name' => $name, 'date' => View::date($expires)])
+                : Lang::t('The certificate of {name} expires on {date} and its replacement is not installed yet.', ['name' => $name, 'date' => View::date($expires)]),
+            $record->lastError !== '' ? Lang::t('What stands in the way: {reason}', ['reason' => $record->lastError]) : ($record->manage === 'elsewhere' ? Lang::t('Another system replaces this certificate; a new version is installed here once its private key is in {panel}.', ['panel' => \SslPlugin\Panel\PanelName::get()]) : ''),
+            Lang::t('Please open the page of this certificate.'),
+        ]);
+    }
+
+    /**
+     * @param string[] $lines
+     * @return array<string,array{subject:string,lines:string[]}>
+     */
+    private static function message(string $key, string $subject, array $lines): array
+    {
+        return [$key => ['subject' => $subject, 'lines' => $lines]];
     }
 
     /** Remembers since when a record has had a problem, so a problem is reported only when retries did not solve it. */

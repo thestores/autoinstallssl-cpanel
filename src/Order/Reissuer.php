@@ -15,7 +15,6 @@ use SslPlugin\Panel\PanelException;
 use SslPlugin\Panel\PanelName;
 use SslPlugin\Store\AccountStore;
 use SslPlugin\Store\Record;
-use SslPlugin\Store\StoreData;
 use SslPlugin\Support\TraceId;
 
 /**
@@ -152,24 +151,8 @@ final class Reissuer
         $token = Token::parse($record->token);
 
         // what is on the order now: read before anything is created, so a Gateway that is down costs nothing
-        try {
-            $before = Snapshot::fromGateway($this->client->details($token));
-        } catch (GatewayException $e) {
-            throw new ReissueException($e->getMessage(), strtoupper($e->kind) . ' · ' . $trace);
-        } catch (\UnexpectedValueException $e) {
-            throw new ReissueException(Lang::t('The current state of the order could not be read.'), $trace);
-        }
-        if ($before->stage !== Snapshot::STAGE_ISSUED) {
-            $this->change($recordId, static fn (Record $r) => Redeemer::apply($r, $before));
-            throw new ReissueException($before->reissuePending()
-                ? Lang::t('A replacement is already being issued for this order.')
-                : Lang::t('This order has no issued certificate to replace.'));
-        }
-        $names = $before->names() !== [] ? $before->names() : $record->names;
-        if ($names === []) {
-            throw new ReissueException(Lang::t('The names of this certificate are not known, so it cannot be replaced from here.'));
-        }
-        $names = self::ordered($names, strtolower((string)($record->installed['names'][0] ?? '')), $before->san ?? $record->san);
+        $before  = $this->issuedOrder($recordId, $token, $trace);
+        $names   = self::namesNow($before, $record);
         $keyType = in_array($record->keyType, KeyTypes::ALL, true) ? $record->keyType : KeyTypes::DEFAULT;
         // the names afterwards: the main name never changes, the extra names are the customer's new choice
         $current = array_slice($names, 1);
@@ -189,65 +172,28 @@ final class Reissuer
         });
 
         // 1. a new key and request; the installed certificate keeps its own key
-        try {
-            $key = $this->keys->newKey($keyType, $names[0]);
-            $this->change($recordId, static function (Record $r) use ($key): void {
-                $r->ownsKey($key['id']);
-                $r->operation['data']['key_id'] = $key['id'];
-            });
-            // an OV / EV certificate keeps the organisation it was issued to
-            $csr = LocalCsr::build($this->keys->keyText($key['id']), $names[0], EnrollRequest::subjectOf(is_array($record->choices['organization'] ?? null) ? $record->choices['organization'] : null));
-        } catch (PanelException | \InvalidArgumentException $e) {
-            throw $this->fail($recordId, new ReissueException(Lang::t('{panel} could not create the private key for the new certificate.', ['panel' => PanelName::get()]) . ' ' . $e->getMessage(), PanelName::tag() . ' · ' . $trace));
-        }
+        [$key, $csr] = $this->newRequest($record, $keyType, $names[0], $trace);
 
-        // 2. the request. The names: what is on the certificate now and the full list afterwards. A name new to
-        //    the certificate is proven with a file, or a DNS record where asked (and always for a wildcard).
-        $methodOf = static function (string $name) use ($before, $current, $dns): string {
-            if ($name !== '' && !in_array($name, $current, true) && $before->domain($name) === null) {
-                return str_starts_with($name, '*.') || in_array($name, $dns, true) ? DomainState::METHOD_DNS : DomainState::METHOD_HTTP;
-            }
-
-            return self::method($before->domain($name), $name);
-        };
-        $existing = $submitted = [];
-        foreach ($current as $name) {
-            $existing[] = ['name' => $name, 'validation_method' => self::method($before->domain($name), $name)];
-        }
-        foreach ($wanted as $name) {
-            $submitted[] = ['name' => $name, 'validation_method' => $methodOf($name)];
-        }
-        $body = [
+        // 2. the request. The names: what is on the certificate now and the full list afterwards.
+        $methodOf = static fn (string $name): string => $name !== '' && !in_array($name, $current, true) && $before->domain($name) === null
+            ? self::methodOfNew($name, $dns)
+            : self::method($before->domain($name), $name);
+        $list     = static fn (array $of): array => array_map(static fn (string $n): array => ['name' => $n, 'validation_method' => $methodOf($n)], $of);
+        $settled  = $this->send($recordId, $token, [
             'csr'                         => $csr,
             'common_name'                 => ['name' => $names[0], 'validation_method' => self::method($before->domain($names[0]), $names[0])],
-            'existing_alternative_names'  => $existing,
-            'submitted_alternative_names' => $submitted,
-        ];
-        try {
-            $this->client->reissue($token, $body);
-        } catch (GatewayException $e) {
-            if ($e->kind === GatewayException::KIND_NO_ANSWER) {
-                // sent, no answer: the step stays open and is settled before anything else happens
-                $settled = $this->settle($recordId);
-                if ($settled !== null && $settled->operation === null && $settled->keyId === $key['id']) {
-                    return $settled;
-                }
-                throw new ReissueException(Lang::t('The request for a new certificate was sent, but no confirmation came back. It is checked again automatically; nothing is sent twice.'), $trace, true);
-            }
-            // a clear "no": nothing was placed. The new key is no longer needed and goes with the next cleanup.
-            throw $this->fail($recordId, new ReissueException(
-                // "tried again automatically" (the general text) is not true for a replacement asked for by hand
-                Lang::t('A new certificate could not be requested.') . ' ' . ($e->kind === GatewayException::KIND_UNAVAILABLE
-                    ? Lang::t('The certificate service did not accept the request right now; nothing was changed. Please try again later.')
-                    : $e->getMessage()),
-                strtoupper($e->kind) . ($e->httpCode ? '-' . $e->httpCode : '') . ' · ' . $trace,
-            ));
+            'existing_alternative_names'  => $list($current),
+            'submitted_alternative_names' => $list($wanted),
+        ], (string)$key['id'], $trace);
+        if ($settled !== null) {
+            return $settled;
         }
 
         // 3. placed: from now on the new key is the one the order's next certificate belongs to
-        $look   = $this->look($token);
-        $asDns  = array_values(array_filter($wanted, static fn (string $n): bool => !in_array($n, $current, true) && $methodOf($n) === DomainState::METHOD_DNS));
-        $record = $this->change($recordId, static function (Record $r) use ($key, $look, $changed, $after, $wanted, $asDns): void {
+        $look  = $this->look($token);
+        $asDns = array_values(array_filter($wanted, static fn (string $n): bool => !in_array($n, $current, true) && $methodOf($n) === DomainState::METHOD_DNS));
+
+        return $this->change($recordId, static function (Record $r) use ($key, $look, $changed, $after, $wanted, $asDns): void {
             self::adopt($r, (string)$key['id'], (string)$key['type']);
             if ($changed) {
                 $r->names = $after;
@@ -264,8 +210,100 @@ final class Reissuer
             }
             Prover::wantDns($r, $asDns);
         });
+    }
 
-        return $record;
+    /** The order as it is now; only an issued one can be replaced. */
+    private function issuedOrder(string $recordId, Token $token, string $trace): Snapshot
+    {
+        try {
+            $before = Snapshot::fromGateway($this->client->details($token));
+        } catch (GatewayException $e) {
+            throw new ReissueException($e->getMessage(), strtoupper($e->kind) . ' · ' . $trace);
+        } catch (\UnexpectedValueException $e) {
+            throw new ReissueException(Lang::t('The current state of the order could not be read.'), $trace);
+        }
+        if ($before->stage !== Snapshot::STAGE_ISSUED) {
+            $this->change($recordId, static fn (Record $r) => Redeemer::apply($r, $before));
+            throw new ReissueException($before->reissuePending()
+                ? Lang::t('A replacement is already being issued for this order.')
+                : Lang::t('This order has no issued certificate to replace.'));
+        }
+
+        return $before;
+    }
+
+    /** @return string[] the names on the certificate now, the main name first */
+    private static function namesNow(Snapshot $before, Record $record): array
+    {
+        $names = $before->names() !== [] ? $before->names() : $record->names;
+        if ($names === []) {
+            throw new ReissueException(Lang::t('The names of this certificate are not known, so it cannot be replaced from here.'));
+        }
+
+        return self::ordered($names, strtolower((string)($record->installed['names'][0] ?? '')), $before->san ?? $record->san);
+    }
+
+    /**
+     * A new private key, noted in the open step, and the certificate request made with it.
+     *
+     * @return array{0:array<string,mixed>,1:string}
+     */
+    private function newRequest(Record $record, string $keyType, string $main, string $trace): array
+    {
+        try {
+            $key = $this->keys->newKey($keyType, $main);
+            $this->change($record->id, static function (Record $r) use ($key): void {
+                $r->ownsKey($key['id']);
+                $r->operation['data']['key_id'] = $key['id'];
+            });
+            // an OV / EV certificate keeps the organisation it was issued to
+            $csr = LocalCsr::build($this->keys->keyText($key['id']), $main, EnrollRequest::subjectOf(is_array($record->choices['organization'] ?? null) ? $record->choices['organization'] : null));
+        } catch (PanelException | \InvalidArgumentException $e) {
+            throw $this->fail($record->id, new ReissueException(Lang::t('{panel} could not create the private key for the new certificate.', ['panel' => PanelName::get()]) . ' ' . $e->getMessage(), PanelName::tag() . ' · ' . $trace));
+        }
+
+        return [$key, $csr];
+    }
+
+    /**
+     * Sends the request. Null when it was accepted; the record when no answer came but a second look shows it as placed.
+     *
+     * @param array<string,mixed> $body
+     */
+    private function send(string $recordId, Token $token, array $body, string $keyId, string $trace): ?Record
+    {
+        try {
+            $this->client->reissue($token, $body);
+        } catch (GatewayException $e) {
+            if ($e->kind === GatewayException::KIND_NO_ANSWER) {
+                // sent, no answer: the step stays open and is settled before anything else happens
+                $settled = $this->settle($recordId);
+                if ($settled !== null && $settled->operation === null && $settled->keyId === $keyId) {
+                    return $settled;
+                }
+                throw new ReissueException(Lang::t('The request for a new certificate was sent, but no confirmation came back. It is checked again automatically; nothing is sent twice.'), $trace, true);
+            }
+            // a clear "no": nothing was placed. The new key is no longer needed and goes with the next cleanup.
+            throw $this->fail($recordId, new ReissueException(
+                // "tried again automatically" (the general text) is not true for a replacement asked for by hand
+                Lang::t('A new certificate could not be requested.') . ' ' . ($e->kind === GatewayException::KIND_UNAVAILABLE
+                    ? Lang::t('The certificate service did not accept the request right now; nothing was changed. Please try again later.')
+                    : $e->getMessage()),
+                $e->reference($trace),
+            ));
+        }
+
+        return null;
+    }
+
+    /**
+     * A name new to the certificate is proven with a file, or a DNS record where asked (and always for a wildcard).
+     *
+     * @param string[] $dns
+     */
+    private static function methodOfNew(string $name, array $dns): string
+    {
+        return str_starts_with($name, '*.') || in_array($name, $dns, true) ? DomainState::METHOD_DNS : DomainState::METHOD_HTTP;
     }
 
     /**
@@ -404,15 +442,6 @@ final class Reissuer
     /** @param callable(Record):void $change */
     private function change(string $recordId, callable $change): Record
     {
-        return $this->store->update(static function (StoreData $data) use ($recordId, $change): Record {
-            $record = $data->get($recordId);
-            if ($record === null) {
-                throw new ReissueException(Lang::t('That certificate is no longer on your list.'));
-            }
-            $change($record);
-            $data->put($record);
-
-            return $record;
-        });
+        return $this->store->change($recordId, $change, static fn (): ReissueException => new ReissueException(Lang::t('That certificate is no longer on your list.')));
     }
 }

@@ -131,13 +131,7 @@ final class CertBundle
         }
 
         $info  = $all[$leaf]['info'];
-        $names = [];
-        foreach (explode(',', (string)($info['extensions']['subjectAltName'] ?? '')) as $entry) {
-            $entry = trim($entry);
-            if (stripos($entry, 'DNS:') === 0) {
-                $names[] = strtolower(substr($entry, 4));
-            }
-        }
+        $names = self::dnsNames($info);
         $common = strtolower((string)(is_array($info['subject']['CN'] ?? null) ? ($info['subject']['CN'][0] ?? '') : ($info['subject']['CN'] ?? '')));
         if ($common !== '' && !in_array($common, $names, true)) {
             array_unshift($names, $common);
@@ -172,5 +166,24 @@ final class CertBundle
         $dot = strpos($name, '.');
 
         return $dot !== false && in_array('*' . substr($name, $dot), $this->names, true);
+    }
+
+    /**
+     * The DNS names in the certificate's list of names, in lower case.
+     *
+     * @param array<string,mixed> $info what openssl_x509_parse() gave
+     * @return string[]
+     */
+    public static function dnsNames(array $info): array
+    {
+        $names = [];
+        foreach (explode(',', (string)($info['extensions']['subjectAltName'] ?? '')) as $entry) {
+            $entry = trim($entry);
+            if (stripos($entry, 'DNS:') === 0) {
+                $names[] = strtolower(substr($entry, 4));
+            }
+        }
+
+        return $names;
     }
 }

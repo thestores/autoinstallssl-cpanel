@@ -75,16 +75,7 @@ final class Installer
     public function install(string $recordId, bool $takeBack = false): array
     {
         $trace  = TraceId::current();
-        $record = $this->change($recordId, static function (Record $r) use ($trace): void {
-            if ($r->stage !== Snapshot::STAGE_ISSUED) {
-                throw new InstallException(Lang::t('This certificate is not issued yet.'));
-            }
-            if (self::running($r)) {
-                throw new InstallException(Lang::t('This certificate is being installed right now. Please reload the page in a minute.'));
-            }
-            $r->begin(self::OPERATION, $trace);
-            $r->installTriedAt = time();
-        });
+        $record = $this->start($recordId, $trace);
 
         try {
             [$bundle, $key, $keyId] = $this->fetch($record);
@@ -121,16 +112,7 @@ final class Installer
         if ($sites === []) {
             unset($key);
 
-            return ['record' => $this->change($recordId, static function (Record $r) use ($away): void {
-                $r->away        = $away;
-                $r->unseenSince = 0;
-                $r->filesSeenAt = time();
-                $r->lastError   = '';
-                if ($r->installed !== null) {
-                    $r->installed['sites'] = [];
-                }
-                $r->finish();
-            }), 'sites' => []];
+            return ['record' => $this->leaveAlone($recordId, $away), 'sites' => []];
         }
 
         $results = [];
@@ -148,7 +130,60 @@ final class Installer
             throw $this->fail($recordId, new InstallException(Lang::t('The certificate could not be installed.') . ' ' . reset($failed), 'INSTALL · ' . $trace));
         }
 
-        $record = $this->change($recordId, static function (Record $r) use ($bundle, $done, $failed, $keyId, $away): void {
+        $record = $this->saveInstalled($recordId, $bundle, $keyId, $done, $failed, $away);
+
+        // whatever this account had on these websites before is no longer in use there
+        $this->displace($record, $done);
+        // a website the new certificate no longer names (a name was removed on a replacement) is given back
+        $this->handBack($before, $targets, $bundle->fingerprint);
+        // the first certificate of a renewal is in place: the order it renews steps back
+        Renewal::retire($this->store, $record);
+
+        return ['record' => $record, 'sites' => $results];
+    }
+
+    /** Opens the install step; refused when there is nothing to install or an install is running. */
+    private function start(string $recordId, string $trace): Record
+    {
+        return $this->change($recordId, static function (Record $r) use ($trace): void {
+            if ($r->stage !== Snapshot::STAGE_ISSUED) {
+                throw new InstallException(Lang::t('This certificate is not issued yet.'));
+            }
+            if (self::running($r)) {
+                throw new InstallException(Lang::t('This certificate is being installed right now. Please reload the page in a minute.'));
+            }
+            $r->begin(self::OPERATION, $trace);
+            $r->installTriedAt = time();
+        });
+    }
+
+    /**
+     * Every website of the certificate uses another one now: nothing is installed, and the record says so.
+     *
+     * @param array<string,mixed> $away
+     */
+    private function leaveAlone(string $recordId, array $away): Record
+    {
+        return $this->change($recordId, static function (Record $r) use ($away): void {
+            $r->away        = $away;
+            $r->unseenSince = 0;
+            $r->filesSeenAt = time();
+            $r->lastError   = '';
+            if ($r->installed !== null) {
+                $r->installed['sites'] = [];
+            }
+            $r->finish();
+        });
+    }
+
+    /**
+     * @param string[] $done the websites it was installed on
+     * @param array<string,string> $failed website => why not
+     * @param array<string,mixed> $away websites left with the other certificate they use
+     */
+    private function saveInstalled(string $recordId, CertBundle $bundle, string $keyId, array $done, array $failed, array $away): Record
+    {
+        return $this->change($recordId, static function (Record $r) use ($bundle, $done, $failed, $keyId, $away): void {
             $r->away        = $away === [] ? null : $away;
             $r->lostSitesAt = 0;
             $r->keyId       = $keyId; // the key the certificate really belongs to (it may have been found in cPanel)
@@ -174,15 +209,6 @@ final class Installer
             $r->lastError = $failed === [] ? '' : Lang::t('Installed, but not on every website:') . ' ' . implode('; ', array_map(static fn (string $s, string $why): string => $s . ' (' . $why . ')', array_keys($failed), $failed));
             $r->finish();
         });
-
-        // whatever this account had on these websites before is no longer in use there
-        $this->displace($record, $done);
-        // a website the new certificate no longer names (a name was removed on a replacement) is given back
-        $this->handBack($before, $targets, $bundle->fingerprint);
-        // the first certificate of a renewal is in place: the order it renews steps back
-        Renewal::retire($this->store, $record);
-
-        return ['record' => $record, 'sites' => $results];
     }
 
     private function stillRunning(string $recordId, string $trace): void
@@ -211,7 +237,7 @@ final class Installer
         try {
             $answer = $this->client->files(Token::parse($record->token));
         } catch (GatewayException $e) {
-            throw new InstallException(Lang::t('The certificate could not be downloaded.') . ' ' . $e->getMessage(), strtoupper($e->kind) . ($e->httpCode ? '-' . $e->httpCode : '') . ' · ' . TraceId::current());
+            throw new InstallException(Lang::t('The certificate could not be downloaded.') . ' ' . $e->getMessage(), $e->reference(TraceId::current()));
         }
         $files = (array)($answer['files'] ?? []);
 
@@ -264,12 +290,7 @@ final class Installer
             if (!is_array($data) || str_contains((string)($data['extensions']['basicConstraints'] ?? ''), 'CA:TRUE')) {
                 continue;
             }
-            foreach (explode(',', (string)($data['extensions']['subjectAltName'] ?? '')) as $entry) {
-                $entry = trim($entry);
-                if (stripos($entry, 'DNS:') === 0) {
-                    $names[] = strtolower(substr($entry, 4));
-                }
-            }
+            $names = array_merge($names, CertBundle::dnsNames($data));
         }
         $names = array_values(array_unique(array_filter($names)));
         if ($names === []) {
@@ -303,11 +324,6 @@ final class Installer
         return $e;
     }
 
-    /**
-     * The websites of this account the certificate belongs on.
-     *
-     * @return string[]
-     */
     /** @param string[] $names the names on a certificate */
     private static function covers(array $names, string $host): bool
     {
@@ -316,6 +332,11 @@ final class Installer
         return in_array($host, $names, true) || ($dot !== false && in_array('*' . substr($host, $dot), $names, true));
     }
 
+    /**
+     * The websites of this account the certificate belongs on.
+     *
+     * @return string[]
+     */
     private function targets(CertBundle $bundle, Record $record): array
     {
         $sites = [];
@@ -410,13 +431,7 @@ final class Installer
                 || ($data['subject'] ?? null) == ($data['issuer'] ?? null)) {
                 continue;
             }
-            $names = [];
-            foreach (explode(',', (string)($data['extensions']['subjectAltName'] ?? '')) as $part) {
-                if (stripos(trim($part), 'DNS:') === 0) {
-                    $names[] = strtolower(substr(trim($part), 4));
-                }
-            }
-            if (!self::covers($names, $site)) {
+            if (!self::covers(CertBundle::dnsNames($data), $site)) {
                 continue;
             }
             // a website this certificate never reached (it failed there) and that still has the certificate it had
@@ -541,15 +556,6 @@ final class Installer
     /** @param callable(Record):void $change */
     private function change(string $recordId, callable $change): Record
     {
-        return $this->store->update(static function (StoreData $data) use ($recordId, $change): Record {
-            $record = $data->get($recordId);
-            if ($record === null) {
-                throw new InstallException(Lang::t('That certificate is no longer on your list.'));
-            }
-            $change($record);
-            $data->put($record);
-
-            return $record;
-        });
+        return $this->store->change($recordId, $change, static fn (): InstallException => new InstallException(Lang::t('That certificate is no longer on your list.')));
     }
 }

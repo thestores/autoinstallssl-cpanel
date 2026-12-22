@@ -14,7 +14,6 @@ use SslPlugin\Panel\PanelException;
 use SslPlugin\Panel\PanelName;
 use SslPlugin\Store\AccountStore;
 use SslPlugin\Store\Record;
-use SslPlugin\Store\StoreData;
 use SslPlugin\Support\TraceId;
 
 /**
@@ -84,7 +83,7 @@ final class Enroller
                 }
                 // a clear "no": nothing was placed. The key is no longer needed and goes with the next cleanup.
                 $this->change($recordId, static fn (Record $r) => $r->finish());
-                throw new EnrollException($e->getMessage(), strtoupper($e->kind) . ($e->httpCode ? '-' . $e->httpCode : '') . ' · ' . $trace);
+                throw new EnrollException($e->getMessage(), $e->reference($trace));
             }
         } catch (\UnexpectedValueException $e) {
             $snapshot = $this->lookAgain($token);
@@ -154,15 +153,6 @@ final class Enroller
     /** @param callable(Record):void $change */
     private function change(string $recordId, callable $change): Record
     {
-        return $this->store->update(static function (StoreData $data) use ($recordId, $change): Record {
-            $record = $data->get($recordId);
-            if ($record === null) {
-                throw new EnrollException(Lang::t('That certificate is no longer on your list.'));
-            }
-            $change($record);
-            $data->put($record);
-
-            return $record;
-        });
+        return $this->store->change($recordId, $change, static fn (): EnrollException => new EnrollException(Lang::t('That certificate is no longer on your list.')));
     }
 }

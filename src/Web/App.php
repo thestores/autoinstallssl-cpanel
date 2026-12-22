@@ -139,7 +139,7 @@ final class App
             if ($this->store->isFromAnotherServer($this->store->read())) {
                 if (strtoupper($method) === 'POST' && ($post['do'] ?? '') === 'claim') {
                     if (!$this->guard->accepts('claim', $method, $post)) {
-                        return $this->list(['title' => Lang::t('Nothing was changed'), 'text' => Lang::t('The page was open for too long. Please try again.'), 'tone' => 'warning']);
+                        return $this->list(self::formRefused());
                     }
                     $this->store->claim();
 
@@ -229,7 +229,7 @@ final class App
         $flash   = null;
         if (strtoupper($method) === 'POST' && $this->config->alertsOn()) {
             if (!$this->guard->accepts('alerts', $method, $post)) {
-                $flash = ['title' => Lang::t('Nothing was changed'), 'text' => Lang::t('The page was open for too long. Please try again.'), 'tone' => 'warning'];
+                $flash = self::formRefused();
             } else {
                 $values = ['on' => ($post['on'] ?? '') === '1', 'to' => trim(is_string($post['to'] ?? null) ? $post['to'] : '')];
                 $to     = $values['to'] === '' ? '' : \SslPlugin\Alert\SendmailMailer::address($values['to']);
@@ -275,7 +275,7 @@ final class App
         $flash  = null;
         $do     = is_string($post['do'] ?? null) ? $post['do'] : '';
         if (strtoupper($method) === 'POST' && !$this->guard->accepts('acme', $method, $post)) {
-            $flash = ['title' => Lang::t('Nothing was changed'), 'text' => Lang::t('The page was open for too long. Please try again.'), 'tone' => 'warning'];
+            $flash = self::formRefused();
         } elseif (strtoupper($method) === 'POST' && $do === 'remove') {
             $acme->disconnect();
             $saved  = null;
@@ -384,20 +384,8 @@ final class App
             } else {
                 $state['existing'] = ['id' => $record->id, 'name' => $record->names[0] ?? ''];
             }
-        } catch (InvalidTokenException $e) {
-            $state['error'] = [
-                'title' => Lang::t('We couldn\'t recognise this token'),
-                'text'  => Lang::t('Most often a few characters are missing at the start or end. Copy it again from the e-mail or the order page of your hosting provider.'),
-                'code'  => 'TOKEN_FORMAT',
-            ];
-        } catch (RedeemException $e) {
-            $state['error'] = ['title' => Lang::t('This token can no longer be used'), 'text' => $e->getMessage(), 'code' => 'ORDER_ENDED'];
-        } catch (GatewayException $e) {
-            $state['error'] = [
-                'title' => $e->kind === GatewayException::KIND_TOKEN ? Lang::t('We couldn\'t recognise this token') : Lang::t('The token could not be checked right now'),
-                'text'  => $e->getMessage() . ($e->isTemporary() ? ' ' . Lang::t('Nothing was changed; please try again in a few minutes.') : ''),
-                'code'  => strtoupper($e->kind) . ($e->httpCode ? '-' . $e->httpCode : '') . ' · ' . TraceId::current(),
-            ];
+        } catch (InvalidTokenException | RedeemException | GatewayException $e) {
+            $state['error'] = self::tokenProblem($e);
         }
 
         return $this->view->render('cpanel/add', $state);
@@ -406,9 +394,9 @@ final class App
     /** @param array<string,mixed> $post */
     private function configure(string $method, string $id, array $post): string
     {
-        $record = preg_match('/^[0-9a-f]{16}$/', $id) ? $this->store->read()->get($id) : null;
+        $record = $this->find($id);
         if ($record === null) {
-            return $this->list(['title' => Lang::t('That certificate is not on your list'), 'text' => Lang::t('It may have been removed.'), 'tone' => 'warning']);
+            return $this->notOnList();
         }
         if ($record->stage !== Snapshot::STAGE_NEW || ($record->operation['name'] ?? '') === Enroller::OPERATION) {
             return $this->show('GET', $id, []);
@@ -419,7 +407,7 @@ final class App
             'id'      => $id,
             'domains' => $domains->all(),
             // names that are no website of their own but belong to one (aliases, mail names), where a panel has them
-            'extraNames' => method_exists($domains, 'extraNames') ? $domains->extraNames() : [],
+            'extraNames' => self::extraNames($domains),
             'values'  => ['email' => $domains->contactEmail(), 'proof' => EnrollRequest::PROOF_AUTO, 'key_type' => \SslPlugin\Panel\KeyTypes::DEFAULT],
             'errors'  => [],
             'error'   => null,
@@ -456,7 +444,7 @@ final class App
             // look at the names the way the certificate authority will, before anything is sent
             $notes = [];
             if ($this->fetch !== null) {
-                $check = (new PreFlight($domains, $this->panel->proofFiles(), $this->panel->proofZones(), $this->fetch, $this->lookup))->check($request);
+                $check = $this->preFlight($domains)->check($request);
                 if ($check['warnings'] !== [] && ($post['anyway'] ?? '') !== '1') {
                     $state['warnings'] = $check['warnings'];
                     $state['notes']    = $check['notes'];
@@ -496,9 +484,9 @@ final class App
      */
     private function proof(string $method, string $id, string $name, array $post): string
     {
-        $record = preg_match('/^[0-9a-f]{16}$/', $id) ? $this->store->read()->get($id) : null;
+        $record = $this->find($id);
         if ($record === null) {
-            return $this->list(['title' => Lang::t('That certificate is not on your list'), 'text' => Lang::t('It may have been removed.'), 'tone' => 'warning']);
+            return $this->notOnList();
         }
         if (!in_array($name, array_map('strtolower', $record->names), true) || $record->stage !== Snapshot::STAGE_PENDING || $record->operation !== null) {
             return $this->show('GET', $id, [], ['title' => Lang::t('Nothing to change'), 'text' => Lang::t('This name is not waiting for a proof.'), 'tone' => 'info']);
@@ -551,7 +539,7 @@ final class App
         try {
             $this->client->changeValidation($token, $name, $choice === DomainState::METHOD_EMAIL ? $email : $choice);
         } catch (GatewayException $e) {
-            $state['error'] = ['title' => Lang::t('The way could not be changed'), 'text' => $e->getMessage(), 'code' => strtoupper($e->kind) . ($e->httpCode ? '-' . $e->httpCode : '') . ' · ' . TraceId::current()];
+            $state['error'] = ['title' => Lang::t('The way could not be changed'), 'text' => $e->getMessage(), 'code' => $e->reference(TraceId::current())];
 
             return $this->view->render('cpanel/proof', $state);
         }
@@ -572,9 +560,9 @@ final class App
      */
     private function reissue(string $method, string $id, array $post): string
     {
-        $record = preg_match('/^[0-9a-f]{16}$/', $id) ? $this->store->read()->get($id) : null;
+        $record = $this->find($id);
         if ($record === null) {
-            return $this->list(['title' => Lang::t('That certificate is not on your list'), 'text' => Lang::t('It may have been removed.'), 'tone' => 'warning']);
+            return $this->notOnList();
         }
         if (!Reissuer::possible($record)) {
             return $this->show('GET', $id, [], strtoupper($method) === 'POST'
@@ -649,10 +637,10 @@ final class App
         }
         if ($extra !== null) {
             $added = array_values(array_diff($extra, $current));
-            $dns   = method_exists($domains, 'provenByDnsOnly') ? array_values(array_filter($added, static fn (string $n): bool => $domains->provenByDnsOnly($n))) : [];
+            $dns   = EnrollRequest::dnsOnly($domains, $added);
             if ($added !== [] && $this->fetch !== null) {
                 // the new names are looked at the way the certificate authority will, before anything is sent
-                $check = (new PreFlight($domains, $this->panel->proofFiles(), $this->panel->proofZones(), $this->fetch, $this->lookup))
+                $check = $this->preFlight($domains)
                     ->check(EnrollRequest::forNames($main, $added, $dns));
                 $mine  = static fn (array $list): array => array_values(array_filter($list, static fn (array $w): bool => in_array($w['name'], $added, true)));
                 if ($mine($check['warnings']) !== [] && ($post['anyway'] ?? '') !== '1') {
@@ -695,9 +683,7 @@ final class App
         if ((int)($san['single'] ?? 0) > 0 && $main !== '' && !str_starts_with($main, '*.') && !str_starts_with($main, 'www.')) {
             array_unshift($all, 'www.' . $main);
         }
-        if (method_exists($domains, 'extraNames')) {
-            $all = array_merge($all, array_map('strtolower', array_map('strval', $domains->extraNames())));
-        }
+        $all = array_merge($all, array_map('strtolower', array_map('strval', self::extraNames($domains))));
         // an order with wildcard extra names: *.domain for each of the account's domains, after the plain names
         if ((int)($san['wildcard'] ?? 0) > 0) {
             foreach ($domains->all() as $d) {
@@ -720,9 +706,9 @@ final class App
     private function renew(string $method, string $id, array $post): string
     {
         $data = $this->store->read();
-        $old  = preg_match('/^[0-9a-f]{16}$/', $id) ? $data->get($id) : null;
+        $old  = $this->find($id, $data);
         if ($old === null) {
-            return $this->list(['title' => Lang::t('That certificate is not on your list'), 'text' => Lang::t('It may have been removed.'), 'tone' => 'warning']);
+            return $this->notOnList();
         }
         if (!Renewal::renewable($old)) {
             return $this->show('GET', $id, []);
@@ -753,20 +739,8 @@ final class App
         }
         try {
             $record = (new Redeemer($this->client, $this->config->environment(), $this->store))->redeem($pasted)['record'];
-        } catch (InvalidTokenException $e) {
-            $state['error'] = ['title' => Lang::t('We couldn\'t recognise this token'), 'text' => Lang::t('Most often a few characters are missing at the start or end. Copy it again from the e-mail or the order page of your hosting provider.'), 'code' => 'TOKEN_FORMAT'];
-
-            return $this->view->render('cpanel/renew', $state);
-        } catch (RedeemException $e) {
-            $state['error'] = ['title' => Lang::t('This token can no longer be used'), 'text' => $e->getMessage(), 'code' => 'ORDER_ENDED'];
-
-            return $this->view->render('cpanel/renew', $state);
-        } catch (GatewayException $e) {
-            $state['error'] = [
-                'title' => $e->kind === GatewayException::KIND_TOKEN ? Lang::t('We couldn\'t recognise this token') : Lang::t('The token could not be checked right now'),
-                'text'  => $e->getMessage() . ($e->isTemporary() ? ' ' . Lang::t('Nothing was changed; please try again in a few minutes.') : ''),
-                'code'  => strtoupper($e->kind) . ($e->httpCode ? '-' . $e->httpCode : '') . ' · ' . TraceId::current(),
-            ];
+        } catch (InvalidTokenException | RedeemException | GatewayException $e) {
+            $state['error'] = self::tokenProblem($e);
 
             return $this->view->render('cpanel/renew', $state);
         }
@@ -808,6 +782,59 @@ final class App
             'url'       => $this->config->renewalUrl(),
             'successor' => $next?->id ?? '',
         ];
+    }
+
+    /** The certificate of the account's list with this ID, null when there is none (or the ID is no ID). */
+    private function find(string $id, ?StoreData $data = null): ?Record
+    {
+        return preg_match('/^[0-9a-f]{16}$/', $id) ? ($data ?? $this->store->read())->get($id) : null;
+    }
+
+    private function notOnList(): string
+    {
+        return $this->list(['title' => Lang::t('That certificate is not on your list'), 'text' => Lang::t('It may have been removed.'), 'tone' => 'warning']);
+    }
+
+    /** @return array{title:string,text:string,tone:string} a form that was not accepted (its session has changed) */
+    private static function formRefused(): array
+    {
+        return ['title' => Lang::t('Nothing was changed'), 'text' => Lang::t('The page was open for too long. Please try again.'), 'tone' => 'warning'];
+    }
+
+    /**
+     * Why a pasted token was not taken, for the page it was pasted on.
+     *
+     * @return array{title:string,text:string,code:string}
+     */
+    private static function tokenProblem(InvalidTokenException | RedeemException | GatewayException $e): array
+    {
+        if ($e instanceof InvalidTokenException) {
+            return [
+                'title' => Lang::t('We couldn\'t recognise this token'),
+                'text'  => Lang::t('Most often a few characters are missing at the start or end. Copy it again from the e-mail or the order page of your hosting provider.'),
+                'code'  => 'TOKEN_FORMAT',
+            ];
+        }
+        if ($e instanceof RedeemException) {
+            return ['title' => Lang::t('This token can no longer be used'), 'text' => $e->getMessage(), 'code' => 'ORDER_ENDED'];
+        }
+
+        return [
+            'title' => $e->kind === GatewayException::KIND_TOKEN ? Lang::t('We couldn\'t recognise this token') : Lang::t('The token could not be checked right now'),
+            'text'  => $e->getMessage() . ($e->isTemporary() ? ' ' . Lang::t('Nothing was changed; please try again in a few minutes.') : ''),
+            'code'  => $e->reference(TraceId::current()),
+        ];
+    }
+
+    /** @return array<int,mixed> names that are no website of their own but belong to one, where a panel has them */
+    private static function extraNames(\SslPlugin\Panel\Domains $domains): array
+    {
+        return method_exists($domains, 'extraNames') ? $domains->extraNames() : [];
+    }
+
+    private function preFlight(\SslPlugin\Panel\Domains $domains): PreFlight
+    {
+        return new PreFlight($domains, $this->panel->proofFiles(), $this->panel->proofZones(), $this->fetch, $this->lookup);
     }
 
     /** @param callable(Record):void $change */
@@ -868,117 +895,38 @@ final class App
     }
 
     /**
+     * The page of one certificate: what its form asked for is done first, then the state is read again, and what
+     * that state calls for (proofs, an install) is done before the page is made.
+     *
      * @param array<string,mixed> $post
      * @param array<string,string>|null $flash
      */
     private function show(string $method, string $id, array $post, ?array $flash = null): string
     {
-        $record = preg_match('/^[0-9a-f]{16}$/', $id) ? $this->store->read()->get($id) : null;
+        $record = $this->find($id);
         if ($record === null) {
-            return $this->list(['title' => Lang::t('That certificate is not on your list'), 'text' => Lang::t('It may have been removed.'), 'tone' => 'warning']);
+            return $this->notOnList();
+        }
+        $do = '';
+        if (strtoupper($method) === 'POST') {
+            $do = is_string($post['do'] ?? null) ? $post['do'] : '';
+            if (!in_array($do, self::VIEW_ACTIONS, true) || !$this->guard->accepts($do . ':' . $id, $method, $post)) {
+                return $this->list(self::formRefused());
+            }
+            if ($do === 'remove') {
+                return $this->removeFromList($id);
+            }
+            [$record, $told] = $this->act($do, $record, $post);
+            $flash           = $told ?? $flash;
         }
 
-        $ask      = false;
-        $install  = false;
-        $takeBack = strtoupper($method) === 'POST' && ($post['do'] ?? '') === 'takeback' && $this->guard->accepts('takeback:' . $id, $method, $post);
-        $mode    = is_string($post['do'] ?? null) ? $post['do'] : '';
-        if (strtoupper($method) === 'POST' && ($post['do'] ?? '') === 'check' && $this->guard->accepts('check:' . $id, $method, $post)) {
-            $ask = true;
-        } elseif (strtoupper($method) === 'POST' && ($post['do'] ?? '') === 'resend' && $this->guard->accepts('resend:' . $id, $method, $post)) {
-            try {
-                $this->client->resendValidationEmail(Token::parse($record->token));
-                $flash = ['title' => Lang::t('The approval e-mail was sent again'), 'text' => Lang::t('It may take a few minutes to arrive. Look in the spam folder too.'), 'tone' => 'success'];
-            } catch (GatewayException | InvalidTokenException $e) {
-                $flash = ['title' => Lang::t('The e-mail could not be sent again'), 'text' => $e->getMessage(), 'tone' => 'danger', 'code' => TraceId::current()];
-            }
-        } elseif (strtoupper($method) === 'POST' && ($post['do'] ?? '') === 'install' && $this->guard->accepts('install:' . $id, $method, $post)) {
-            $install = true;
-            if ($record->foreign !== null) {
-                // "look again": the private key may have been uploaded to the panel since
-                $record = $this->mark($id, static function (Record $r): void {
-                    $r->unseenSince = time();
-                }) ?? $record;
-            }
-        } elseif (strtoupper($method) === 'POST' && in_array($mode, ['elsewhere', 'here'], true) && $this->guard->accepts($mode . ':' . $id, $method, $post)) {
-            // who replaces this certificate: another system (this server only installs), or the plugin again
-            $record = $this->mark($id, static function (Record $r) use ($mode): void {
-                $r->manage = $mode === 'elsewhere' ? 'elsewhere' : '';
-                if ($mode === 'elsewhere') {
-                    $r->lastError = '';
-                } elseif ($r->foreign !== null) {
-                    $r->unseenSince = time();
-                }
-            }) ?? $record;
-            $flash = $mode === 'elsewhere'
-                ? ['title' => Lang::t('Left to the other system'), 'text' => Lang::t('This server no longer replaces this certificate. A new version is installed here once its private key is in {panel}.', ['panel' => PanelName::get()]), 'tone' => 'success']
-                : ['title' => Lang::t('Managed here again'), 'text' => Lang::t('This server replaces the certificate before it expires.'), 'tone' => 'success'];
-        } elseif ($takeBack) {
-            // the certificate is put back further down, where an install is done
-        } elseif (strtoupper($method) === 'POST' && $mode === 'redirect' && $this->guard->accepts('redirect:' . $id, $method, $post)) {
-            $flash = $this->switchRedirect($record, is_string($post['site'] ?? null) ? $post['site'] : '', ($post['to'] ?? '') === 'on');
-        } elseif (strtoupper($method) === 'POST') {
-            if (($post['do'] ?? '') !== 'remove' || !$this->guard->accepts('remove:' . $id, $method, $post)) {
-                return $this->list(['title' => Lang::t('Nothing was changed'), 'text' => Lang::t('The page was open for too long. Please try again.'), 'tone' => 'warning']);
-            }
-            // decided on the record as it is at that moment: a set-up started in another tab keeps it on the list
-            $removed = $this->store->update(static function (StoreData $data) use ($id): ?Record {
-                $now = $data->get($id);
-                if ($now === null || !(Renewal::retired($now) || ($now->installed === null && $now->stage === Snapshot::STAGE_NEW && $now->operation === null))) {
-                    return null;
-                }
-                $data->remove($id);
-
-                return $now;
-            });
-            if ($removed === null) {
-                return $this->list(['title' => Lang::t('Nothing was changed'), 'text' => Lang::t('This certificate is in use now, so it was not removed.'), 'tone' => 'warning']);
-            }
-
-            return $this->list(['title' => Lang::t('Removed from your list'), 'text' => Renewal::retired($removed) ? Lang::t('The certificate that took its place is not affected.') : Lang::t('The token itself is untouched: you can add it again at any time.'), 'tone' => 'success']);
-        }
-
-        // a set-up that was interrupted or never confirmed is settled first
+        // a newer order holds the website: such an entry is shown as it was left, nothing is asked or changed
         $retired = Renewal::retired($record);
-        if ($retired) {
-            // a newer order holds the website: this entry is shown as it was left, nothing is asked or changed
-        } elseif (($record->operation['name'] ?? '') === Enroller::OPERATION) {
-            $record = $this->enroller()->settle($id) ?? $record;
-        } elseif (($record->operation['name'] ?? '') === Reissuer::OPERATION) {
-            $record = $this->reissuer()->settle($id) ?? $record;
-        }
+        [$record, $snapshot, $stale] = $retired ? [$record, null, null] : $this->refresh($this->settled($record));
 
-        // what the Gateway says now; if it cannot be reached the page shows what was last known
-        $snapshot = null;
-        $stale    = null;
-        try {
-            if ($retired) {
-                throw new \UnexpectedValueException('retired');
-            }
-            $snapshot = Snapshot::fromGateway($this->client->details(Token::parse($record->token), $record->product === null));
-            $record   = $this->store->update(static function (StoreData $data) use ($id, $snapshot) {
-                $current = $data->get($id);
-                if ($current !== null) {
-                    Redeemer::apply($current, $snapshot);
-                    $data->put($current);
-                }
-
-                return $current;
-            }) ?? $record;
-        } catch (GatewayException | InvalidTokenException | \UnexpectedValueException $e) {
-            $stale = $retired ? null : ['text' => $e instanceof GatewayException ? $e->getMessage() : Lang::t('The current state could not be read.'), 'code' => TraceId::current()];
-        }
-
-        // proofs of ownership: placed while the order waits, taken away once it no longer does
-        $proving = ['names' => [], 'asked' => false, 'note' => ''];
         $busy    = in_array($record->operation['name'] ?? '', [Enroller::OPERATION, Reissuer::OPERATION], true);
-        if ($snapshot !== null && !$busy) {
-            if ($snapshot->stage === Snapshot::STAGE_PENDING) {
-                $proving = $this->prover()->prove($id, $snapshot, $ask);
-            } elseif ($record->proofs !== null && in_array($snapshot->stage, [Snapshot::STAGE_ISSUED, Snapshot::STAGE_ENDED], true)) {
-                $this->prover()->cleanup($id);
-            }
-        }
-        if ($ask && $flash === null && $snapshot?->stage === Snapshot::STAGE_PENDING) {
+        $proving = $snapshot !== null && !$busy ? $this->proofsNow($record, $snapshot, $do === 'check') : ['names' => [], 'asked' => false, 'note' => ''];
+        if ($do === 'check' && $flash === null && $snapshot?->stage === Snapshot::STAGE_PENDING) {
             $flash = $proving['asked']
                 ? ['title' => Lang::t('We asked the certificate authority to check again'), 'text' => Lang::t('This usually takes a few minutes. This page updates by itself.'), 'tone' => 'success']
                 : ['title' => Lang::t('Nothing new to check yet'), 'text' => $proving['note'] !== '' ? $proving['note'] : Lang::t('There is no proof waiting for a check.'), 'tone' => 'info'];
@@ -986,27 +934,181 @@ final class App
 
         // an issued certificate is installed as soon as the page sees it; after a failure only when asked again
         $record = $this->store->read()->get($id) ?? $record;
-        $back = $takeBack && $record->away !== null && $record->stage === Snapshot::STAGE_ISSUED && !Renewal::retired($record) && !Installer::running($record);
-        if ($snapshot !== null && !$busy && ($back || (Installer::due($record) && ($install || $record->lastError === '')))) {
-            try {
-                $done   = $this->installer()->install($id, $back);
-                $record = $done['record'];
-                $flash  = $done['sites'] === []
-                    ? ($record->away !== null
-                        ? ['title' => Lang::t('Another certificate is in use on this website'), 'text' => Lang::t('It was put there after this one, so this one was not put back. You can put it back below.'), 'tone' => 'info']
-                        : ['title' => Lang::t('Another certificate protects this website'), 'text' => Lang::t('A newer order of this account is installed there, so this one was not put back.'), 'tone' => 'info'])
-                    : ($record->lastError === ''
-                    ? ['title' => Lang::t('Certificate installed'), 'text' => Lang::t('Your website now uses it: {sites}.', ['sites' => implode(', ', array_keys($done['sites']))]), 'tone' => 'success']
-                    : ['title' => Lang::t('Certificate installed, with a problem'), 'text' => Lang::t($record->lastError), 'tone' => 'warning']);
-            } catch (InstallException $e) {
-                $record = $this->store->read()->get($id) ?? $record;
-                $flash  = $e->reference === CertBundle::OTHER_KEY
-                    ? ($install ? ['title' => Lang::t('The private key is still not on this server'), 'text' => Lang::t('Nothing was changed on your website.'), 'tone' => 'warning'] : $flash)
-                    : ['title' => Lang::t('The certificate could not be installed'), 'text' => $e->getMessage(), 'tone' => 'danger', 'code' => $e->reference];
-            }
+        $back   = $do === 'takeback' && $record->away !== null && $record->stage === Snapshot::STAGE_ISSUED && !Renewal::retired($record) && !Installer::running($record);
+        if ($snapshot !== null && !$busy && ($back || (Installer::due($record) && ($do === 'install' || $record->lastError === '')))) {
+            [$record, $flash] = $this->installNow($record, $back, $do === 'install', $flash);
         }
 
-        $proofs = array_column($proving['names'], null, 'name');
+        return $this->certificatePage($record, $snapshot, $proving['names'], $retired, $busy, $stale, $flash);
+    }
+
+    /** What the forms of the certificate page can ask for (field "do"); each form is bound to its action and certificate. */
+    private const VIEW_ACTIONS = ['check', 'resend', 'install', 'elsewhere', 'here', 'takeback', 'redirect', 'remove'];
+
+    /**
+     * Does what a form of the certificate page asked for. "check", "takeback" and the install itself need the state
+     * of the order first, so show() does them further on.
+     *
+     * @param array<string,mixed> $post
+     * @return array{0:Record,1:array<string,string>|null} the record afterwards, and the message when there is one
+     */
+    private function act(string $do, Record $record, array $post): array
+    {
+        switch ($do) {
+            case 'resend':
+                return [$record, $this->resendMail($record)];
+            case 'install':
+                if ($record->foreign !== null) {
+                    // "look again": the private key may have been uploaded to the panel since
+                    $record = $this->mark($record->id, static function (Record $r): void {
+                        $r->unseenSince = time();
+                    }) ?? $record;
+                }
+
+                return [$record, null];
+            case 'elsewhere':
+            case 'here':
+                return $this->setManager($record, $do === 'elsewhere');
+            case 'redirect':
+                return [$record, $this->switchRedirect($record, is_string($post['site'] ?? null) ? $post['site'] : '', ($post['to'] ?? '') === 'on')];
+            default:
+                return [$record, null];
+        }
+    }
+
+    /** @return array<string,string> the message for the page */
+    private function resendMail(Record $record): array
+    {
+        try {
+            $this->client->resendValidationEmail(Token::parse($record->token));
+        } catch (GatewayException | InvalidTokenException $e) {
+            return ['title' => Lang::t('The e-mail could not be sent again'), 'text' => $e->getMessage(), 'tone' => 'danger', 'code' => TraceId::current()];
+        }
+
+        return ['title' => Lang::t('The approval e-mail was sent again'), 'text' => Lang::t('It may take a few minutes to arrive. Look in the spam folder too.'), 'tone' => 'success'];
+    }
+
+    /**
+     * Who replaces this certificate: another system (this server only installs), or the plugin again.
+     *
+     * @return array{0:Record,1:array<string,string>}
+     */
+    private function setManager(Record $record, bool $elsewhere): array
+    {
+        $record = $this->mark($record->id, static function (Record $r) use ($elsewhere): void {
+            $r->manage = $elsewhere ? 'elsewhere' : '';
+            if ($elsewhere) {
+                $r->lastError = '';
+            } elseif ($r->foreign !== null) {
+                $r->unseenSince = time();
+            }
+        }) ?? $record;
+
+        return [$record, $elsewhere
+            ? ['title' => Lang::t('Left to the other system'), 'text' => Lang::t('This server no longer replaces this certificate. A new version is installed here once its private key is in {panel}.', ['panel' => PanelName::get()]), 'tone' => 'success']
+            : ['title' => Lang::t('Managed here again'), 'text' => Lang::t('This server replaces the certificate before it expires.'), 'tone' => 'success']];
+    }
+
+    /** Takes an entry off the list; the answer is the list with the outcome. */
+    private function removeFromList(string $id): string
+    {
+        // decided on the record as it is at that moment: a set-up started in another tab keeps it on the list
+        $removed = $this->store->update(static function (StoreData $data) use ($id): ?Record {
+            $now = $data->get($id);
+            if ($now === null || !(Renewal::retired($now) || ($now->installed === null && $now->stage === Snapshot::STAGE_NEW && $now->operation === null))) {
+                return null;
+            }
+            $data->remove($id);
+
+            return $now;
+        });
+        if ($removed === null) {
+            return $this->list(['title' => Lang::t('Nothing was changed'), 'text' => Lang::t('This certificate is in use now, so it was not removed.'), 'tone' => 'warning']);
+        }
+
+        return $this->list(['title' => Lang::t('Removed from your list'), 'text' => Renewal::retired($removed) ? Lang::t('The certificate that took its place is not affected.') : Lang::t('The token itself is untouched: you can add it again at any time.'), 'tone' => 'success']);
+    }
+
+    /** A set-up or replacement that was interrupted or never confirmed is settled before anything else. */
+    private function settled(Record $record): Record
+    {
+        return match ($record->operation['name'] ?? '') {
+            Enroller::OPERATION => $this->enroller()->settle($record->id) ?? $record,
+            Reissuer::OPERATION => $this->reissuer()->settle($record->id) ?? $record,
+            default             => $record,
+        };
+    }
+
+    /**
+     * What the Gateway says now, saved in the record; if it cannot be reached the page shows what was last known.
+     *
+     * @return array{0:Record,1:?Snapshot,2:array{text:string,code:string}|null} the third says why there is no new state
+     */
+    private function refresh(Record $record): array
+    {
+        try {
+            $snapshot = Snapshot::fromGateway($this->client->details(Token::parse($record->token), $record->product === null));
+            $record   = $this->mark($record->id, static fn (Record $r) => Redeemer::apply($r, $snapshot)) ?? $record;
+        } catch (GatewayException | InvalidTokenException | \UnexpectedValueException $e) {
+            return [$record, null, ['text' => $e instanceof GatewayException ? $e->getMessage() : Lang::t('The current state could not be read.'), 'code' => TraceId::current()]];
+        }
+
+        return [$record, $snapshot, null];
+    }
+
+    /**
+     * Proofs of ownership: placed while the order waits, taken away once it no longer does.
+     *
+     * @return array{names:array<int,array<string,mixed>>,asked:bool,note:string}
+     */
+    private function proofsNow(Record $record, Snapshot $snapshot, bool $ask): array
+    {
+        if ($snapshot->stage === Snapshot::STAGE_PENDING) {
+            return $this->prover()->prove($record->id, $snapshot, $ask);
+        }
+        if ($record->proofs !== null && in_array($snapshot->stage, [Snapshot::STAGE_ISSUED, Snapshot::STAGE_ENDED], true)) {
+            $this->prover()->cleanup($record->id);
+        }
+
+        return ['names' => [], 'asked' => false, 'note' => ''];
+    }
+
+    /**
+     * @param array<string,string>|null $flash the message so far; it stays when there is nothing better to say
+     * @return array{0:Record,1:array<string,string>|null}
+     */
+    private function installNow(Record $record, bool $back, bool $asked, ?array $flash): array
+    {
+        try {
+            $done   = $this->installer()->install($record->id, $back);
+            $record = $done['record'];
+        } catch (InstallException $e) {
+            $record = $this->store->read()->get($record->id) ?? $record;
+            if ($e->reference !== CertBundle::OTHER_KEY) {
+                return [$record, ['title' => Lang::t('The certificate could not be installed'), 'text' => $e->getMessage(), 'tone' => 'danger', 'code' => $e->reference]];
+            }
+
+            return [$record, $asked ? ['title' => Lang::t('The private key is still not on this server'), 'text' => Lang::t('Nothing was changed on your website.'), 'tone' => 'warning'] : $flash];
+        }
+        if ($done['sites'] !== []) {
+            return [$record, $record->lastError === ''
+                ? ['title' => Lang::t('Certificate installed'), 'text' => Lang::t('Your website now uses it: {sites}.', ['sites' => implode(', ', array_keys($done['sites']))]), 'tone' => 'success']
+                : ['title' => Lang::t('Certificate installed, with a problem'), 'text' => Lang::t($record->lastError), 'tone' => 'warning']];
+        }
+
+        return [$record, $record->away !== null
+            ? ['title' => Lang::t('Another certificate is in use on this website'), 'text' => Lang::t('It was put there after this one, so this one was not put back. You can put it back below.'), 'tone' => 'info']
+            : ['title' => Lang::t('Another certificate protects this website'), 'text' => Lang::t('A newer order of this account is installed there, so this one was not put back.'), 'tone' => 'info']];
+    }
+
+    /**
+     * @param array<int,array<string,mixed>> $proofRows how each name is being proven now (Prover)
+     * @param array{text:string,code:string}|null $stale why the state shown is an older one
+     * @param array<string,string>|null $flash
+     */
+    private function certificatePage(Record $record, ?Snapshot $snapshot, array $proofRows, bool $retired, bool $busy, ?array $stale, ?array $flash): string
+    {
+        $proofs = array_column($proofRows, null, 'name');
         $names  = [];
         foreach ($record->names as $name) {
             $domain  = $snapshot?->domain($name);

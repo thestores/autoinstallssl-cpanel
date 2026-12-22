@@ -92,6 +92,24 @@ final class AccountStore
     }
 
     /**
+     * Change one record and return it. When it is not on the list any more, $gone() gives the exception to throw
+     * and nothing is saved.
+     *
+     * @param callable(Record):mixed $change
+     * @param callable():\Throwable $gone
+     */
+    public function change(string $id, callable $change, callable $gone): Record
+    {
+        return $this->update(static function (StoreData $data) use ($id, $change, $gone): Record {
+            $record = $data->get($id) ?? throw $gone();
+            $change($record);
+            $data->put($record);
+
+            return $record;
+        });
+    }
+
+    /**
      * The account owner confirmed that this server now looks after the certificates: the store becomes this
      * server's, and every issued certificate is looked at again (is its key here, does the website serve it).
      */

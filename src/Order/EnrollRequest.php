@@ -120,9 +120,21 @@ final class EnrollRequest
             throw new EnrollInputException($errors);
         }
 
-        $dnsOnly = method_exists($domains, 'provenByDnsOnly') ? array_values(array_filter($extra, static fn (string $n): bool => $domains->provenByDnsOnly($n))) : [];
+        $dnsOnly = self::dnsOnly($domains, $extra);
 
         return new self($common, $extra, $keyType, $proof, $contact, $dnsOnly, $organization);
+    }
+
+    /**
+     * Those of the names that can only be proven with a DNS record (names without a website, such as mail names).
+     * A panel that has no such names has no such method.
+     *
+     * @param string[] $names
+     * @return string[]
+     */
+    public static function dnsOnly(Domains $domains, array $names): array
+    {
+        return method_exists($domains, 'provenByDnsOnly') ? array_values(array_filter($names, static fn (string $n): bool => $domains->provenByDnsOnly($n))) : [];
     }
 
     /** The organisation fields of the form, as the posted field => the Gateway's field. */
