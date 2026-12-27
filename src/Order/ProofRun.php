@@ -32,6 +32,8 @@ final class ProofRun
     public bool $fresh = false;
     /** something was asked for that the order shows only when it is read again */
     public bool $reread = false;
+    /** @var array<string,?bool> DNS records looked up in this run: seen or not, null = could not be told */
+    public array $looked = [];
 
     public function __construct(
         public readonly Record $before,

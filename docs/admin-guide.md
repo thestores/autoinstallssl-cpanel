@@ -214,7 +214,8 @@ File and DNS record come first; an approval e-mail is only the fallback.
   check that finds nothing makes the authority wait about an hour. A record that is still not seen after an hour
   is reported anyway, in case this server's resolver is wrong.
 - **Approval e-mail**: a DNS record that is not confirmed within the time set above is changed to an approval
-  e-mail to `admin@` the domain, once per name. The customer is told by e-mail and on the page.
+  e-mail to `admin@` the domain, once per name. The time counts from when the record was added, not from the order;
+  when no record is ever added, it counts from the order. The customer is told by e-mail and on the page.
 
 Before an order is sent the set-up form checks the domain the way the certificate authority will: a CAA record
 that forbids the authority, a name that points nowhere or to another server, a validation file that cannot be

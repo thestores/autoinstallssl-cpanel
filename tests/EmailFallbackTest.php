@@ -36,7 +36,7 @@ $order = static fn (array $domains, string $status = 'pending'): Snapshot
     => Snapshot::fromGateway(['order' => ['id' => 7, 'status' => $status], 'items' => [['type' => 'certificate', 'product_id' => 'p', 'vendor' => ['status' => 'awaiting validation'], 'domains' => $domains]]]);
 $dns  = static fn (string $name): array => ['name' => $name, 'method' => 'dns', 'approved' => false, 'validation' => ['host' => '_abc', 'type' => 'CNAME', 'value' => 'xyz.ca-validation.tld']];
 $file = ['name' => 'example.tld', 'method' => 'http', 'approved' => false, 'validation' => ['file_name' => 'ABC123.txt', 'value' => 'hash']];
-$make = static function (string $dir, FakeUapi $uapi, FakeTransport $transport, ?callable $more = null, ?\SslPlugin\Config $config = null) use ($token): array {
+$make = static function (string $dir, FakeUapi $uapi, FakeTransport $transport, ?callable $more = null, ?\SslPlugin\Config $config = null, ?\Closure $lookup = null) use ($token): array {
     $store  = new AccountStore($dir, 'server-a');
     $record = Record::create();
     $record->token = $token;
@@ -48,7 +48,7 @@ $make = static function (string $dir, FakeUapi $uapi, FakeTransport $transport, 
     }
     $store->update(static fn (StoreData $d) => $d->put($record));
 
-    return [new Prover(new Client($transport, new Environment(Environment::SANDBOX)), $store, new AccountDomains($uapi), new ProofFile($dir), new ProofDns($uapi), null, $config), $store, $record->id];
+    return [new Prover(new Client($transport, new Environment(Environment::SANDBOX)), $store, new AccountDomains($uapi), new ProofFile($dir), new ProofDns($uapi), null, $config, $lookup), $store, $record->id];
 };
 $changes = static fn (FakeTransport $t): array => array_values(array_filter($t->sent, static fn (array $c): bool => str_contains($c['url'], '/validation/change')));
 
@@ -114,6 +114,99 @@ return [
         same('admin@example.tld', $rows[0]['email']);
         same('manual', $rows[1]['state'], 'the plain name has eight hours');
         same(1, count($changes($transport)));
+    },
+    'fallback: a record the plugin could only place late gets its full time' => static function () use ($home, $make, $order, $dns, $changes): void {
+        $dir  = $home();
+        $uapi = new FakeUapi([
+            'DomainInfo::domains_data' => [['domain' => 'example.tld', 'type' => 'main_domain', 'documentroot' => $dir . '/public_html']],
+            'DNS::has_local_authority' => [['zone' => 'example.tld', 'domain' => 'example.tld', 'local_authority' => 1]],
+            'DNS::parse_zone'          => [['type' => 'record', 'record_type' => 'SOA', 'line_index' => 3, 'dname_b64' => base64_encode('example.tld.'), 'data_b64' => array_map('base64_encode', ['ns1.host.tld.', 'root.host.tld.', '2026120501', '3600', '1800', '1209600', '86400'])]],
+            'DNS::mass_edit_zone'      => ['new_serial' => '2026120502'],
+        ]);
+        $transport = new FakeTransport(new HttpResponse(200, '{}'));
+        [$prover, $store, $id] = $make($dir, $uapi, $transport, static function (Record $r): void {
+            $r->names = ['*.example.tld'];
+            $r->waits = ['*.example.tld' => ['method' => 'dns', 'since' => time() - 5 * 3600]];
+        });
+        // the order is five hours old, the record goes in with this very run
+        same('placed', $prover->prove($id, $order([$dns('*.example.tld')]), false, true)['names'][0]['state']);
+        same([], $changes($transport));
+        $placed = static function (int $ago) use ($store, $id): void {
+            $store->update(static function (StoreData $d) use ($id, $ago): void {
+                $r = $d->get($id);
+                $r->proofs['*.example.tld']['placed_at'] = time() - $ago;
+                $d->put($r);
+            });
+        };
+        $placed(Prover::WILDCARD_DNS_TO_EMAIL_AFTER - 60);
+        $prover->prove($id, $order([$dns('*.example.tld')]), false, true);
+        same([], $changes($transport), 'the 65 minutes are not over');
+        $placed(Prover::WILDCARD_DNS_TO_EMAIL_AFTER + 60);
+        $rows = $prover->prove($id, $order([$dns('*.example.tld')]), false, true)['names'];
+        same('email', $rows[0]['state']);
+        check(!isset($rows[0]['dns']), 'the page no longer shows the record');
+        same(1, count($changes($transport)));
+    },
+    'fallback: a record the customer adds late gets its full time from when it is first seen' => static function () use ($home, $uapi, $make, $order, $dns, $changes): void {
+        $dir       = $home();
+        $transport = new FakeTransport(new HttpResponse(200, '{}'));
+        $there     = false;
+        $asked     = 0;
+        $lookup    = static function (string $name, int $type) use (&$there, &$asked): array {
+            $asked++;
+
+            return $there ? [['target' => 'xyz.ca-validation.tld']] : [];
+        };
+        $since = time() - Prover::WILDCARD_DNS_TO_EMAIL_AFTER + 120;
+        [$prover, $store, $id] = $make($dir, $uapi($dir), $transport, static function (Record $r) use ($since): void {
+            $r->names = ['*.example.tld'];
+            $r->waits = ['*.example.tld' => ['method' => 'dns', 'since' => $since]];
+        }, null, $lookup);
+        $wait = static fn (): array => $store->read()->get($id)->waits['*.example.tld'];
+        $set  = static function (array $with) use ($store, $id): void {
+            $store->update(static function (StoreData $d) use ($id, $with): void {
+                $r = $d->get($id);
+                $r->waits['*.example.tld'] = array_replace_recursive($r->waits['*.example.tld'], $with);
+                $d->put($r);
+            });
+        };
+        $prover->prove($id, $order([$dns('*.example.tld')]), false, true);
+        check(!isset($wait()['seen']), 'not there yet');
+
+        // added two minutes before the time from the order is over
+        $there = true;
+        $prover->prove($id, $order([$dns('*.example.tld')]));
+        check(!isset($wait()['seen']), 'only the background job notes it');
+        $prover->prove($id, $order([$dns('*.example.tld')]), false, true);
+        same('xyz.ca-validation.tld', $wait()['seen']['value']);
+        same($since, $wait()['since'], 'the start of the waiting is kept');
+        $set(['since' => time() - 3 * 3600]);
+        $before = $asked;
+        same('manual', $prover->prove($id, $order([$dns('*.example.tld')]), false, true)['names'][0]['state'], 'its time runs from the sight');
+        same([], $changes($transport));
+        same($before, $asked, 'a record seen once is not looked up again for this');
+
+        // the full time after the sight is over
+        $set(['seen' => ['at' => time() - Prover::WILDCARD_DNS_TO_EMAIL_AFTER - 60]]);
+        same('email', $prover->prove($id, $order([$dns('*.example.tld')]), false, true)['names'][0]['state']);
+        same(1, count($changes($transport)));
+    },
+    'fallback: a record nobody ever added, or that cannot be looked up, is given up as before' => static function () use ($home, $uapi, $make, $order, $dns, $changes): void {
+        $lookups = [
+            'never added'     => static fn (string $name, int $type): array => [],
+            'another value'   => static fn (string $name, int $type): array => [['target' => 'old.ca-validation.tld']],
+            'lookup failed'   => static fn (string $name, int $type): array => throw new \RuntimeException('no answer'),
+        ];
+        foreach ($lookups as $what => $lookup) {
+            $dir       = $home();
+            $transport = new FakeTransport(new HttpResponse(200, '{}'));
+            [$prover, , $id] = $make($dir, $uapi($dir), $transport, static function (Record $r): void {
+                // seen earlier with a value the authority has replaced since: that sight counts no more
+                $r->waits = ['example.tld' => ['method' => 'dns', 'since' => time() - Prover::DNS_TO_EMAIL_AFTER - 60, 'seen' => ['value' => 'old.ca-validation.tld', 'at' => time() - 60]]];
+            }, null, $lookup);
+            same('email', $prover->prove($id, $order([$dns('example.tld')]), false, true)['names'][0]['state'], $what);
+            same(1, count($changes($transport)), $what);
+        }
     },
     'fallback: a refused change keeps the DNS proof and is tried again an hour later' => static function () use ($home, $uapi, $make, $order, $dns, $changes): void {
         $dir       = $home();

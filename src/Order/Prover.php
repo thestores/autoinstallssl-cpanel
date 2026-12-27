@@ -40,6 +40,7 @@ final class Prover
     /**
      * A file or a DNS record is the first way to prove a name. A DNS proof that has not got through after this
      * long is changed to an approval e-mail by the background job, once per name; the owner is told by e-mail.
+     * The time counts from when the record was placed or first seen in DNS, or from the order while there is none.
      */
     public const DNS_TO_EMAIL_AFTER          = 8 * 3600;
     public const WILDCARD_DNS_TO_EMAIL_AFTER = 65 * 60;
@@ -100,22 +101,33 @@ final class Prover
     }
 
     /**
-     * Can the DNS record of this row be seen? True when it cannot be told (no lookup).
+     * Can the DNS record of this row be seen? Null when it cannot be told (no lookup). Looked up once per run.
      *
      * @param array<string,mixed> $row
      */
-    private function visible(array $row): bool
+    private function seen(ProofRun $run, array $row): ?bool
     {
         if ($this->lookup === null || !isset($row['dns']['host'], $row['dns']['type'], $row['dns']['value'])) {
-            return true;
+            return null;
         }
+        $key = implode('|', $row['dns']);
+        if (!array_key_exists($key, $run->looked)) {
+            $run->looked[$key] = $this->look($row);
+        }
+
+        return $run->looked[$key];
+    }
+
+    /** @param array<string,mixed> $row with its DNS record */
+    private function look(array $row): ?bool
+    {
         $plain = static fn (string $v): string => strtolower(rtrim(trim($v), '.'));
         $want  = (string)$row['dns']['value'];
         $cname = strtoupper((string)$row['dns']['type']) === 'CNAME';
         try {
             $rows = ($this->lookup)(rtrim((string)$row['dns']['host'], '.'), $cname ? DNS_CNAME : DNS_TXT);
         } catch (\Throwable $e) {
-            return true;
+            return null;
         }
         foreach ($rows as $r) {
             if ($cname ? $plain((string)($r['target'] ?? '')) === $plain($want)
@@ -269,14 +281,17 @@ final class Prover
             if (isset($run->mailed[$domain->name]) && ($domain->email === '' || $domain->email === ($run->mailed[$domain->name]['to'] ?? ''))) {
                 $row['note'] = Lang::t(self::CHANGED_NOTE);
             }
-        } elseif ($domain->method === DomainState::METHOD_DNS && $run->job && ($to = $this->toEmail($run->before, $domain, $run->waits, $run->mailed, $run->now)) !== '') {
-            $row['method'] = DomainState::METHOD_EMAIL;
-            $row['state']  = self::STATE_EMAIL;
-            $row['email']  = $to;
-            $row['note']   = Lang::t(self::CHANGED_NOTE);
         } elseif ($domain->method === DomainState::METHOD_DNS) {
+            // placed first: a record that could only be placed now gets its full time before a change to e-mail
             $proof      = $this->dnsProof($domain, $row);
             $run->fresh = $this->remember($run->proofs, $domain->name, $proof) || $run->fresh;
+            if ($run->job) {
+                $this->noteSeen($run, $domain, $row);
+                $to = $this->toEmail($run, $domain);
+                if ($to !== '') {
+                    return ['method' => DomainState::METHOD_EMAIL, 'state' => self::STATE_EMAIL, 'email' => $to, 'note' => Lang::t(self::CHANGED_NOTE), 'name' => $domain->name];
+                }
+            }
         } elseif ($domain->isAutomatic()) {
             $proof      = $this->fileProof($domain, $row, $sameFile);
             $new        = $this->remember($run->proofs, $domain->name, $proof);
@@ -287,6 +302,35 @@ final class Prover
         }
 
         return $row;
+    }
+
+    /**
+     * Notes when a DNS record was first seen: a customer whose DNS is kept elsewhere may add it long after the order.
+     *
+     * @param array<string,mixed> $row
+     */
+    private function noteSeen(ProofRun $run, DomainState $domain, array $row): void
+    {
+        $wait = $run->waits[$domain->name] ?? null;
+        if (!is_array($wait) || ($wait['method'] ?? '') !== 'dns' || ($wait['seen']['value'] ?? null) === $domain->value) {
+            return;
+        }
+        if ($this->seen($run, $row) === true) {
+            $run->waits[$domain->name]['seen'] = ['value' => $domain->value, 'at' => $run->now];
+        }
+    }
+
+    /** Since when the authority could find the DNS proof of this name: placed, or seen; from the order while neither. */
+    private static function dnsSince(ProofRun $run, DomainState $domain): int
+    {
+        $wait  = $run->waits[$domain->name] ?? [];
+        $proof = $run->proofs[$domain->name] ?? [];
+
+        return max(
+            (int)($wait['since'] ?? $run->now),
+            ($proof['kind'] ?? '') === 'dns' ? (int)($proof['placed_at'] ?? 0) : 0,
+            ($wait['seen']['value'] ?? null) === $domain->value ? (int)($wait['seen']['at'] ?? 0) : 0,
+        );
     }
 
     /**
@@ -356,7 +400,7 @@ final class Prover
         if (!$run->job && $run->now - $since < self::BUTTON_AFTER) {
             return [$rows, false, Lang::t('The proof was put in place a moment ago. Please wait a minute before you ask for a check.')];
         }
-        $hidden = $this->hidden($dnsRows, $run->proofs, $run->waits, $run->now);
+        $hidden = $this->hidden($run, $dnsRows);
         if ($hidden !== []) {
             // the job comes back with its next run; the customer is told what is not visible yet
             return [$rows, false, $run->job ? '' : self::hiddenNote($hidden)];
@@ -414,16 +458,14 @@ final class Prover
      * The names whose DNS record cannot be seen yet and has not waited SPREAD_WAIT_MAX.
      *
      * @param array<string,array<string,mixed>> $dnsRows
-     * @param array<string,array<string,mixed>> $proofs
-     * @param array<string,array<string,mixed>> $waits
      * @return string[]
      */
-    private function hidden(array $dnsRows, array $proofs, array $waits, int $now): array
+    private function hidden(ProofRun $run, array $dnsRows): array
     {
         $out = [];
         foreach ($dnsRows as $name => $row) {
-            $since = max((int)($proofs[$name]['placed_at'] ?? 0), (int)($waits[$name]['since'] ?? 0));
-            if ($now - $since < self::SPREAD_WAIT_MAX && !$this->visible($row)) {
+            $since = max((int)($run->proofs[$name]['placed_at'] ?? 0), (int)($run->waits[$name]['since'] ?? 0));
+            if ($run->now - $since < self::SPREAD_WAIT_MAX && $this->seen($run, $row) === false) {
                 $out[] = $name;
             }
         }
@@ -496,22 +538,20 @@ final class Prover
      * Changes a name whose DNS proof has waited too long to an approval e-mail. Once per name: a customer who
      * goes back to a DNS record afterwards is left alone.
      *
-     * @param array<string,array<string,mixed>> $waits
-     * @param array<string,array<string,mixed>> $mailed
      * @return string the address the approval e-mail goes to, '' when nothing was changed
      */
-    private function toEmail(Record $record, DomainState $domain, array &$waits, array &$mailed, int $now): string
+    private function toEmail(ProofRun $run, DomainState $domain): string
     {
         $name  = $domain->name;
-        $wait  = $waits[$name] ?? null;
+        $wait  = $run->waits[$name] ?? null;
         $limit = str_starts_with($name, '*.')
             ? ($this->config?->wildcardDnsToEmailAfter() ?? self::WILDCARD_DNS_TO_EMAIL_AFTER)
             : ($this->config?->dnsToEmailAfter() ?? self::DNS_TO_EMAIL_AFTER);
-        if ($limit <= 0 || isset($mailed[$name]) || !is_array($wait) || ($wait['method'] ?? '') !== 'dns' || $now - (int)($wait['since'] ?? $now) < $limit
-            || $now - (int)($wait['tried_at'] ?? 0) < self::EMAIL_RETRY) {
+        if ($limit <= 0 || isset($run->mailed[$name]) || !is_array($wait) || ($wait['method'] ?? '') !== 'dns' || $run->now - self::dnsSince($run, $domain) < $limit
+            || $run->now - (int)($wait['tried_at'] ?? 0) < self::EMAIL_RETRY) {
             return '';
         }
-        $waits[$name]['tried_at'] = $now;
+        $run->waits[$name]['tried_at'] = $run->now;
         try {
             $wildcard = str_starts_with($name, '*.');
             $zone     = $wildcard || $this->domains->owner($name) !== null ? (string)($this->dns->authority($wildcard ? substr($name, 2) : $name)['zone'] ?? '') : '';
@@ -521,11 +561,11 @@ final class Prover
             }
             // the shortest domain on the list: the domain itself, where such a mailbox is most likely to exist
             $to = self::FALLBACK_BOX . substr((string)end($all), (int)strpos((string)end($all), '@'));
-            $this->client->changeValidation(Token::parse($record->token), $name, $to);
+            $this->client->changeValidation(Token::parse($run->before->token), $name, $to);
         } catch (GatewayException | \SslPlugin\Gateway\InvalidTokenException | \SslPlugin\Panel\PanelException $e) {
             return ''; // tried again in an hour; the DNS proof stays as it is meanwhile
         }
-        $mailed[$name] = ['to' => $to, 'at' => $now];
+        $run->mailed[$name] = ['to' => $to, 'at' => $run->now];
 
         return $to;
     }
