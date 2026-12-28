@@ -182,6 +182,33 @@ return [
         same(['example.tld', 'www.example.tld'], Reissuer::ordered(['www.example.tld', 'example.tld'], 'example.tld', ['single' => 3, 'wildcard' => 0]), 'www. bought as an extra name stays one');
         same(['example.tld'], Reissuer::ordered(['www.example.tld', 'example.tld'], 'example.tld', ['single' => 0, 'wildcard' => 0]), 'single-name product: the twin is free');
     },
+    'reissue: the domain a certificate authority adds to a wildcard certificate is not sent as an extra name' => static function (): void {
+        same(['*.example.tld'], Reissuer::ordered(['*.example.tld', 'example.tld'], '*.example.tld', ['single' => 0, 'wildcard' => 0]));
+        same(['*.example.tld'], Reissuer::ordered(['example.tld', '*.Example.tld'], '*.example.tld'), 'the Gateway lists the domain first, extra names not known');
+        same(['*.example.tld'], Reissuer::ordered(['example.tld', '*.example.tld'], 'example.tld', ['single' => 0, 'wildcard' => 0]), 'the wildcard is the name of the order whatever the certificate lists first');
+        same(['*.example.tld'], Reissuer::ordered(['*.example.tld'], '*.example.tld', ['single' => 0, 'wildcard' => 0]), 'a wildcard alone stays as it is');
+        same(['*.example.tld', 'example.tld'], Reissuer::ordered(['example.tld', '*.example.tld'], '*.example.tld', ['single' => 2, 'wildcard' => 1]), 'on an order with extra names the domain was bought as one and stays one');
+        same(['*.example.tld', 'other.tld'], Reissuer::ordered(['other.tld', '*.example.tld'], '*.example.tld', ['single' => 0, 'wildcard' => 0]), 'another name is not the wildcard\'s own domain');
+        same(['*.shop.example.tld', 'example.tld'], Reissuer::ordered(['example.tld', '*.shop.example.tld'], '*.shop.example.tld'), 'only the domain right under the wildcard');
+    },
+    'reissue: a wildcard order whose certificate also holds the domain itself asks for the wildcard alone' => static function () use ($home, $add, $cpanel, $reissuer, $posts): void {
+        $dir   = $home();
+        $id    = $add($dir, 10, 200, static function (Record $r): void {
+            $r->names = ['example.tld', '*.example.tld']; // as the Gateway listed them when the token was added
+            $r->san   = ['single' => 0, 'wildcard' => 0];
+            $r->installed['names'] = ['*.example.tld', 'example.tld'];
+        });
+        $name  = static fn (string $n): array => ['name' => $n, 'method' => 'dns', 'approved' => true, 'validation' => ['record' => '_x.example.tld', 'value' => 'proof']];
+        $order = static fn (string $vendor): HttpResponse => new HttpResponse(200, (string)json_encode(['order' => ['id' => 7, 'status' => 'active'],
+            'items' => [['type' => 'certificate', 'product_id' => 'p', 'vendor' => ['status' => $vendor], 'san' => ['single' => 0, 'wildcard' => 0], 'domains' => [$name('example.tld'), $name('*.example.tld')]]]]));
+        $transport = new FakeTransport([$order('valid'), new HttpResponse(200, '{}'), $order('ReissuePending')]);
+        $reissuer($dir, $transport, $cpanel($dir))->reissue($id);
+
+        $body = json_decode((string)$posts($transport)[0]['body'], true);
+        same('*.example.tld', $body['common_name']['name']);
+        same([], $body['existing_alternative_names'], 'the domain is no extra name of the order');
+        same([], $body['submitted_alternative_names'], 'and is not asked for as one: the certificate authority adds it');
+    },
     'reissue: a refusal is counted, the new key is given up, nothing changes for the website' => static function () use ($home, $add, $read, $cpanel, $reissuer, $issued): void {
         $dir       = $home();
         $id        = $add($dir);
