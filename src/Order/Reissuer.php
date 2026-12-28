@@ -363,6 +363,10 @@ final class Reissuer
      * the order, and sending it as one makes the request fail ("count of names exceeded"). On an order with extra
      * names the "www." name was chosen as one of them and stays one.
      *
+     * The same goes for a wildcard product: some certificate authorities put the domain itself on the certificate
+     * next to "*.domain" (Sectigo does), and the Gateway then lists both. The domain is not an extra name of the
+     * order either ("Count of single SAN exceeded" when it is sent as one); it comes back by itself.
+     *
      * @param string[] $names
      * @param array{single?:int,wildcard?:int}|null $san the extra names of the order; null = not known (a single-name product is assumed)
      * @return string[]
@@ -374,6 +378,12 @@ final class Reissuer
             $names = array_merge([$main], array_values(array_diff($names, [$main])));
         }
         if (count($names) === 2 && (int)($san['single'] ?? 0) + (int)($san['wildcard'] ?? 0) === 0) {
+            foreach ([0, 1] as $i) {
+                if ($names[$i] === '*.' . $names[1 - $i]) {
+                    // an order without extra names that holds a wildcard is a wildcard product: that is its one name
+                    return [$names[$i]];
+                }
+            }
             $twin = str_starts_with($names[0], 'www.') ? substr($names[0], 4) : 'www.' . $names[0];
             if ($names[1] === $twin) {
                 // the shorter one is what was ordered unless the certificate itself says otherwise
