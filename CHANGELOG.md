@@ -3,6 +3,13 @@
 Short public list. 0.41.0 is the first signed release package (self-update); earlier versions were development
 versions installed with `packaging/install.sh`.
 
+## 4.1.4 – 2026-12-28
+- Fixed: replacing a wildcard certificate that also holds the domain itself (Sectigo adds "example.com" to
+  "*.example.com") failed with "Count of single SAN exceeded": the domain was sent as an extra name of the order,
+  which a wildcard order does not have. The replacement, automatic or by hand, now asks for the wildcard alone and
+  the certificate authority adds the domain as before. On the Replace page the domain is no longer shown as a
+  ticked extra name.
+
 ## 4.1.3 – 2026-12-22
 - Fixed: certificate data written on this server from a jailed shell (where the machine ID is not visible) is no
   longer taken for an account moved from another server. Before, everything for that account paused until the owner
